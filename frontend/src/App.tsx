@@ -7,43 +7,12 @@ import { AppFooter } from "./components/layout/AppFooter";
 import { AppHeader } from "./components/layout/AppHeader";
 import { MobileBottomNav } from "./components/layout/MobileBottomNav";
 import { Card } from "./components/ui/Card";
-import { StatusBadge } from "./components/ui/StatusBadge";
 import { Typography } from "./components/ui/Typography";
 import { AuthPage } from "./pages/AuthPage";
-
-function AuthenticatedDiscoverPlaceholder() {
-  const { user } = useAuth();
-  return (
-    <Card variant="elevated" className="mx-auto max-w-3xl space-y-4 border-light-outline-variant p-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography variant="label">Authenticated Session Active</Typography>
-        <StatusBadge status={user?.role === "ADMIN" ? "CONFIRMED" : "ON_SALE"} />
-      </div>
-      <Typography variant="display" as="h1" className="text-4xl">
-        Welcome, {user?.full_name}
-      </Typography>
-      <Typography variant="body" className="text-light-on-surface-variant">
-        Signed in as <span className="font-mono">{user?.email}</span> (role verified by backend:{" "}
-        <span className="font-mono">{user?.role}</span>). Event discovery and booking flows will be
-        integrated in Phase 5C.
-      </Typography>
-    </Card>
-  );
-}
-
-function AuthenticatedBookingsPlaceholder() {
-  return (
-    <Card variant="elevated" className="mx-auto max-w-3xl space-y-3 border-light-outline-variant p-8">
-      <Typography variant="label">My Bookings</Typography>
-      <Typography variant="display" as="h1" className="text-3xl">
-        Booking History
-      </Typography>
-      <Typography variant="body" className="text-light-on-surface-variant">
-        Authenticated route ready. Customer booking history and cancellation arrive in Phase 5C.
-      </Typography>
-    </Card>
-  );
-}
+import { BookingDetailPage } from "./pages/BookingDetailPage";
+import { BookingsPage } from "./pages/BookingsPage";
+import { DiscoveryPage } from "./pages/DiscoveryPage";
+import { EventDetailsPage } from "./pages/EventDetailsPage";
 
 function AdminPortalPlaceholder() {
   return (
@@ -84,8 +53,10 @@ export function AppRoutes() {
         <Routes>
           <Route path="/login" element={<AuthPage />} />
           <Route element={<ProtectedRoute />}>
-            <Route path="/" element={<AuthenticatedDiscoverPlaceholder />} />
-            <Route path="/bookings" element={<AuthenticatedBookingsPlaceholder />} />
+            <Route path="/" element={<DiscoveryPage selectedCity={selectedCity} />} />
+            <Route path="/events/:id" element={<EventDetailsPage />} />
+            <Route path="/bookings" element={<BookingsPage />} />
+            <Route path="/bookings/:id" element={<BookingDetailPage />} />
           </Route>
           <Route element={<AdminRoute />}>
             <Route path="/admin" element={<AdminPortalPlaceholder />} />

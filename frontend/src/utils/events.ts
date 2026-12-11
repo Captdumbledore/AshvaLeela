@@ -1,0 +1,84 @@
+import type { EventCategory, EventSortOption } from "../api/types";
+
+export const CATEGORY_LABELS: Record<EventCategory, string> = {
+  LIVE_MUSIC: "Live Music",
+  THEATER_ARTS: "Theater & Arts",
+  CONFERENCES: "Conferences",
+  SPORTS: "Sports",
+};
+
+export const CATEGORY_ICONS: Record<EventCategory, string> = {
+  LIVE_MUSIC: "music_note",
+  THEATER_ARTS: "theater_comedy",
+  CONFERENCES: "mic",
+  SPORTS: "sports_tennis",
+};
+
+export const CATEGORY_LIST: Array<{ value: EventCategory; label: string; icon: string }> = [
+  { value: "LIVE_MUSIC", label: CATEGORY_LABELS.LIVE_MUSIC, icon: CATEGORY_ICONS.LIVE_MUSIC },
+  { value: "THEATER_ARTS", label: CATEGORY_LABELS.THEATER_ARTS, icon: CATEGORY_ICONS.THEATER_ARTS },
+  { value: "CONFERENCES", label: CATEGORY_LABELS.CONFERENCES, icon: CATEGORY_ICONS.CONFERENCES },
+  { value: "SPORTS", label: CATEGORY_LABELS.SPORTS, icon: CATEGORY_ICONS.SPORTS },
+];
+
+export const SORT_OPTIONS: Array<{ value: EventSortOption; label: string }> = [
+  { value: "trending", label: "Trending" },
+  { value: "price_asc", label: "Price: Low to High" },
+  { value: "price_desc", label: "Price: High to Low" },
+  { value: "seats_asc", label: "Fewest Seats Left" },
+];
+
+const DEFAULT_EVENT_IMAGES: Record<EventCategory, string> = {
+  LIVE_MUSIC: "/images/event-symphony.jpg",
+  THEATER_ARTS: "/images/event-dance.jpg",
+  CONFERENCES: "/images/event-summit.jpg",
+  SPORTS: "/images/event-tennis.jpg",
+};
+
+export function getEventImageUrl(
+  category: EventCategory,
+  imageUrl?: string | null
+): string {
+  const cleaned = imageUrl?.trim();
+  if (cleaned) {
+    return cleaned;
+  }
+  return DEFAULT_EVENT_IMAGES[category] ?? "/images/event-symphony.jpg";
+}
+
+export function formatEventDateTime(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return isoString;
+  }
+  return new Intl.DateTimeFormat("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+export function formatDoorsOpen(timeString: string | null): string | null {
+  if (!timeString) {
+    return null;
+  }
+  const [hoursStr, minsStr] = timeString.split(":");
+  const hours = Number(hoursStr);
+  const mins = Number(minsStr);
+  if (Number.isNaN(hours) || Number.isNaN(mins)) {
+    return timeString;
+  }
+  const period = hours >= 12 ? "PM" : "AM";
+  const displayHour = hours % 12 || 12;
+  return `${displayHour}:${String(mins).padStart(2, "0")} ${period}`;
+}
+
+export function generateIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `al-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
