@@ -1,10 +1,11 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Header, Response, status
 
 from app.api.deps import CurrentAdmin, CurrentUser, DbSession
 from app.models.enums import EventCategory
+from app.schemas.booking import BookEventRequest, BookingDetailOut
 from app.schemas.event import (
     AddSeatsRequest,
     CreateEventRequest,
@@ -14,7 +15,7 @@ from app.schemas.event import (
     TicketTierOut,
     UpdateEventRequest,
 )
-from app.services import event_service
+from app.services import booking_service, event_service
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -124,3 +125,29 @@ def add_seats(
     """Increment general-admission tier seat inventory (ADMIN only)."""
     _ = current_admin
     return event_service.add_seats(db, event_id, payload)
+
+
+@router.post(
+    "/{event_id}/book",
+    response_model=BookingDetailOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def book_event(
+    event_id: uuid.UUID,
+    payload: BookEventRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+    response: Response,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
+) -> BookingDetailOut:
+    """Book assigned seats and/or GA passes for an event atomically."""
+    booking, is_replay = booking_service.book_event(
+        db,
+        event_id=event_id,
+        user=current_user,
+        payload=payload,
+        idempotency_key=idempotency_key,
+    )
+    if is_replay:
+        response.status_code = status.HTTP_200_OK
+    return booking
