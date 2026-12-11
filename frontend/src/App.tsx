@@ -26,7 +26,7 @@ export function App() {
           onSignOut={() => {}}
         />
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 pb-24 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 lg:px-8">
           <section className="space-y-6">
             <div className="space-y-2">
               <Typography variant="label">AshvaLeela Design Foundation</Typography>

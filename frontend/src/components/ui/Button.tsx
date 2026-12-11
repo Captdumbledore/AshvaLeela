@@ -8,14 +8,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children?: ReactNode;
 }
 
+const FOCUS_RING =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary";
+
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "inline-flex items-center justify-center rounded-full bg-brand-ink text-on-brand-ink px-6 py-3 text-sm font-medium transition-all duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed",
+    `inline-flex items-center justify-center rounded-full bg-brand-ink text-on-brand-ink px-6 py-3 text-sm font-medium transition-all duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`,
   secondary:
-    "inline-flex items-center justify-center rounded-full border border-light-secondary bg-transparent text-brand-ink px-6 py-3 text-sm font-medium transition-all duration-200 hover:bg-light-secondary-container disabled:opacity-40 disabled:cursor-not-allowed",
-  icon: "inline-flex items-center justify-center rounded-full border border-light-secondary p-2.5 text-brand-ink transition-all duration-200 hover:bg-light-secondary-container disabled:opacity-40 disabled:cursor-not-allowed",
+    `inline-flex items-center justify-center rounded-full border border-light-secondary bg-transparent text-brand-ink px-6 py-3 text-sm font-medium transition-all duration-200 hover:bg-light-secondary-container disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`,
+  icon: `inline-flex items-center justify-center rounded-full border border-light-secondary p-2.5 text-brand-ink transition-all duration-200 hover:bg-light-secondary-container disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`,
   "with-icon":
-    "inline-flex items-center justify-center gap-2 rounded-full bg-brand-ink text-on-brand-ink px-6 py-3 text-sm font-medium transition-all duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed",
+    `inline-flex items-center justify-center gap-2 rounded-full bg-brand-ink text-on-brand-ink px-6 py-3 text-sm font-medium transition-all duration-200 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`,
 };
 
 function getComponentId(variant: ButtonVariant, disabled?: boolean): string {

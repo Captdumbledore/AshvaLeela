@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -22,14 +22,72 @@ describe("Layout components", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByAltText("AshvaLeela")).toHaveAttribute("src", "/images/ashvaleela-crest.jpg");
-    expect(screen.getByRole("link", { name: "Discover" })).toBeInTheDocument();
+    const crest = screen.getByAltText("AshvaLeela");
+    expect(crest).toHaveAttribute("src", "/images/ashvaleela-crest.jpg");
+    expect(crest.className).toContain("h-10");
+    expect(crest.className).toContain("md:h-12");
+
+    const brandLink = crest.closest("a");
+    expect(brandLink).not.toBeNull();
+    expect(brandLink!.className).toContain("focus-visible:outline");
+    expect(brandLink!.className).not.toContain("focus:outline-none");
+
+    const headerBar = screen.getByRole("banner").firstElementChild;
+    expect(headerBar?.className).toContain("h-16");
+    expect(headerBar?.className).toContain("md:h-20");
+
+    const discoverLink = screen.getByRole("link", { name: "Discover" });
+    expect(discoverLink).toBeInTheDocument();
+    expect(discoverLink.className).toContain("border-b-2");
+    expect(screen.getByRole("link", { name: "Categories" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "My Bookings" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Select city"), "Mumbai");
+    const signInLink = screen.getByRole("link", { name: "Sign In" });
+    expect(signInLink).toBeInTheDocument();
+    expect(signInLink.parentElement?.className).toContain("hidden");
+    expect(signInLink.parentElement?.className).toContain("md:flex");
+
+    const mobileAccountLink = screen.getByRole("link", { name: "Account and Sign In" });
+    expect(mobileAccountLink).toBeInTheDocument();
+    expect(mobileAccountLink.className).toContain("md:hidden");
+
+    const citySelect = screen.getByLabelText("Select city");
+    expect(citySelect.parentElement?.className).toContain("bg-dark-surface-container");
+    expect(citySelect.parentElement?.textContent).toContain("location_on");
+
+    await user.selectOptions(citySelect, "Mumbai");
     expect(onCityChange).toHaveBeenCalledWith("Mumbai");
+  });
+
+  it("matches Stitch light MobileBottomNav, dashboard Admin icon, and AppFooter clearance", () => {
+    render(
+      <MemoryRouter initialEntries={["/bookings"]}>
+        <MobileBottomNav isAdmin={true} />
+        <AppFooter isAdmin={true} />
+      </MemoryRouter>,
+    );
+
+    const mobileNav = screen.getByRole("navigation", { name: "Mobile navigation" });
+    expect(mobileNav.className).toContain("bg-light-surface-container-lowest");
+    expect(mobileNav.className).toContain("border-light-outline-variant");
+
+    const ticketsLink = within(mobileNav).getByRole("link", { name: /Tickets/ });
+    expect(ticketsLink.className).toContain("text-light-primary");
+    const discoverTab = within(mobileNav).getByRole("link", { name: /Discover/ });
+    expect(discoverTab.className).toContain("text-light-on-surface-variant");
+
+    const adminTab = within(mobileNav).getByRole("link", { name: /Admin/ });
+    expect(adminTab.textContent).toContain("dashboard");
+
+    const footer = screen.getByRole("contentinfo");
+    expect(footer.className).toContain("pb-16");
+    expect(footer.className).toContain("md:pb-0");
+    expect(screen.getByAltText("AshvaLeela").className).toContain("h-10");
+    expect(
+      screen.getByText("Commercial event ticketing, live seat maps, and instant digital passes."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("© 2026 AshvaLeela").className).toContain("font-mono");
   });
 
   it("shows Admin navigation link only for ADMIN users", () => {

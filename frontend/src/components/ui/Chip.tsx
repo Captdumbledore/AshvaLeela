@@ -56,7 +56,7 @@ export function Chip({
       type="button"
       aria-pressed={selected ? "true" : undefined}
       data-component-id={componentId}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors duration-200 ${visualClasses} ${className}`.trim()}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink ${visualClasses} ${className}`.trim()}
       {...rest}
     >
       {icon && (

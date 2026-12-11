@@ -50,7 +50,7 @@ export function Modal({ open, onClose, title, children, className = "" }: ModalP
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="inline-flex items-center justify-center rounded-full p-1.5 text-brand-ink hover:bg-light-secondary-container"
+            className="inline-flex items-center justify-center rounded-full p-1.5 text-brand-ink hover:bg-light-secondary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
           >
             <span className="material-symbols-outlined text-[20px] leading-none" aria-hidden="true">
               close

@@ -118,7 +118,28 @@ describe("Stitch UI primitives", () => {
       </Modal>,
     );
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByRole("button", { name: "Close" }).className).toContain("focus-visible:outline");
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies visible keyboard focus styles on interactive UI primitives", () => {
+    render(
+      <div>
+        <Button>Action</Button>
+        <Chip>Category</Chip>
+        <Searchbar value="" onChange={vi.fn()} onSubmit={vi.fn()} />
+      </div>,
+    );
+
+    expect(screen.getByRole("button", { name: "Action" }).className).toContain(
+      "focus-visible:outline",
+    );
+    expect(screen.getByRole("button", { name: "Category" }).className).toContain(
+      "focus-visible:outline",
+    );
+    expect(screen.getByRole("button", { name: "Submit search" }).className).toContain(
+      "focus-visible:outline",
+    );
   });
 });
