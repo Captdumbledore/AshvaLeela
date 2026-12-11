@@ -1,88 +1,126 @@
 import { useState } from "react";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter, Link, Route, Routes, useNavigate } from "react-router-dom";
+import { AdminRoute } from "./auth/AdminRoute";
+import { AuthProvider, useAuth } from "./auth/AuthContext";
+import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AppFooter } from "./components/layout/AppFooter";
 import { AppHeader } from "./components/layout/AppHeader";
 import { MobileBottomNav } from "./components/layout/MobileBottomNav";
-import { Button } from "./components/ui/Button";
 import { Card } from "./components/ui/Card";
-import { Chip } from "./components/ui/Chip";
-import { Searchbar } from "./components/ui/Searchbar";
 import { StatusBadge } from "./components/ui/StatusBadge";
 import { Typography } from "./components/ui/Typography";
-import { formatINR } from "./utils/format";
+import { AuthPage } from "./pages/AuthPage";
 
-export function App() {
+function AuthenticatedDiscoverPlaceholder() {
+  const { user } = useAuth();
+  return (
+    <Card variant="elevated" className="mx-auto max-w-3xl space-y-4 border-light-outline-variant p-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Typography variant="label">Authenticated Session Active</Typography>
+        <StatusBadge status={user?.role === "ADMIN" ? "CONFIRMED" : "ON_SALE"} />
+      </div>
+      <Typography variant="display" as="h1" className="text-4xl">
+        Welcome, {user?.full_name}
+      </Typography>
+      <Typography variant="body" className="text-light-on-surface-variant">
+        Signed in as <span className="font-mono">{user?.email}</span> (role verified by backend:{" "}
+        <span className="font-mono">{user?.role}</span>). Event discovery and booking flows will be
+        integrated in Phase 5C.
+      </Typography>
+    </Card>
+  );
+}
+
+function AuthenticatedBookingsPlaceholder() {
+  return (
+    <Card variant="elevated" className="mx-auto max-w-3xl space-y-3 border-light-outline-variant p-8">
+      <Typography variant="label">My Bookings</Typography>
+      <Typography variant="display" as="h1" className="text-3xl">
+        Booking History
+      </Typography>
+      <Typography variant="body" className="text-light-on-surface-variant">
+        Authenticated route ready. Customer booking history and cancellation arrive in Phase 5C.
+      </Typography>
+    </Card>
+  );
+}
+
+function AdminPortalPlaceholder() {
+  return (
+    <Card variant="elevated" className="mx-auto max-w-3xl space-y-3 border-light-outline-variant p-8">
+      <Typography variant="label">Administrator Portal</Typography>
+      <Typography variant="display" as="h1" className="text-3xl">
+        Organizer Admin
+      </Typography>
+      <Typography variant="body" className="text-light-on-surface-variant">
+        Admin-only route verified via backend user role. Event management and KPIs arrive in Phase
+        5D.
+      </Typography>
+    </Card>
+  );
+}
+
+export function AppRoutes() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [selectedCity, setSelectedCity] = useState("all");
-  const [query, setQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("Music");
+  const isAdmin = user?.role === "ADMIN";
+
+  function handleSignOut() {
+    logout();
+    navigate("/login", { replace: true });
+  }
 
   return (
-    <BrowserRouter>
-      <div className="flex min-h-screen flex-col bg-light-background text-brand-ink">
-        <AppHeader
-          user={null}
-          selectedCity={selectedCity}
-          onCityChange={setSelectedCity}
-          onSignOut={() => {}}
-        />
+    <div className="flex min-h-screen flex-col bg-light-background text-brand-ink">
+      <AppHeader
+        user={user}
+        selectedCity={selectedCity}
+        onCityChange={setSelectedCity}
+        onSignOut={handleSignOut}
+      />
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 lg:px-8">
-          <section className="space-y-6">
-            <div className="space-y-2">
-              <Typography variant="label">AshvaLeela Design Foundation</Typography>
-              <Typography variant="display" as="h1" className="text-4xl sm:text-5xl">
-                Curated Live Experiences
-              </Typography>
-              <Typography variant="body" className="max-w-2xl text-light-on-secondary-container">
-                Phase 5A scaffold, Stitch design tokens, INR currency formatting, and shared UI
-                primitives ready for Phase 5B integration.
-              </Typography>
-            </div>
-
-            <div className="max-w-xl">
-              <Searchbar value={query} onChange={setQuery} onSubmit={() => {}} />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {["Music", "Classical", "Theatre", "Sports"].map((category) => (
-                <Chip
-                  key={category}
-                  variant="filter"
-                  selected={selectedCategory === category}
-                  onClick={() => setSelectedCategory(category)}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 lg:px-8">
+        <Routes>
+          <Route path="/login" element={<AuthPage />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/" element={<AuthenticatedDiscoverPlaceholder />} />
+            <Route path="/bookings" element={<AuthenticatedBookingsPlaceholder />} />
+          </Route>
+          <Route element={<AdminRoute />}>
+            <Route path="/admin" element={<AdminPortalPlaceholder />} />
+          </Route>
+          <Route
+            path="*"
+            element={
+              <Card variant="elevated" className="mx-auto max-w-md space-y-4 p-8 text-center">
+                <Typography variant="display" as="h1" className="text-3xl">
+                  Page not found
+                </Typography>
+                <Link
+                  to="/"
+                  className="inline-flex items-center justify-center rounded-md bg-light-primary px-5 py-2.5 font-label text-label-lg text-light-on-primary"
                 >
-                  {category}
-                </Chip>
-              ))}
-            </div>
-
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              <Card variant="interactive" className="overflow-hidden">
-                <img
-                  src="/images/event-symphony.jpg"
-                  alt="Evening Symphony"
-                  className="h-48 w-full object-cover"
-                />
-                <div className="space-y-3 p-5">
-                  <div className="flex items-center justify-between">
-                    <StatusBadge status="ON_SALE" />
-                    <Typography variant="mono">{formatINR(249900)}</Typography>
-                  </div>
-                  <Typography variant="display" as="h3" className="text-2xl">
-                    Royal Philharmonic Evening
-                  </Typography>
-                  <Button variant="primary" className="w-full">
-                    Preview Component
-                  </Button>
-                </div>
+                  Go Home
+                </Link>
               </Card>
-            </div>
-          </section>
-        </main>
+            }
+          />
+        </Routes>
+      </main>
 
-        <AppFooter />
-        <MobileBottomNav isAdmin={false} />
-      </div>
+      <AppFooter isAdmin={isAdmin} />
+      <MobileBottomNav isAdmin={isAdmin} />
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
     </BrowserRouter>
   );
 }
