@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { BookingDetailOut } from "../api/types";
 import { CancelBookingModal } from "../components/bookings/CancelBookingModal";
+import { QrPassCode } from "../components/bookings/QrPassCode";
 import { Card } from "../components/ui/Card";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { Typography } from "../components/ui/Typography";
@@ -23,6 +24,7 @@ export function BookingDetailPage() {
   const [loading, setLoading] = useState<boolean>(!routeState?.booking);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const requestSeqRef = useRef(0);
 
   const loadBooking = useCallback(async () => {
     if (!id) {
@@ -30,19 +32,28 @@ export function BookingDetailPage() {
       setLoading(false);
       return;
     }
+    const reqId = ++requestSeqRef.current;
     if (!routeState?.booking) {
       setLoading(true);
     }
     setErrorMessage(null);
     try {
       const fresh = await api.bookings.getById(id);
+      if (requestSeqRef.current !== reqId) {
+        return;
+      }
       setBooking(fresh);
     } catch (error) {
+      if (requestSeqRef.current !== reqId) {
+        return;
+      }
       setErrorMessage(
         error instanceof ApiError ? error.message : "Unable to load booking pass details."
       );
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === reqId) {
+        setLoading(false);
+      }
     }
   }, [id, routeState?.booking]);
 
@@ -108,6 +119,22 @@ export function BookingDetailPage() {
         </div>
       )}
 
+      {errorMessage && (
+        <div
+          role="alert"
+          className="flex flex-col items-start justify-between gap-3 rounded-lg border border-light-error bg-light-error-container px-5 py-3.5 text-sm text-light-on-error-container sm:flex-row sm:items-center"
+        >
+          <span>Could not refresh latest pass details: {errorMessage}</span>
+          <button
+            type="button"
+            onClick={() => void loadBooking()}
+            className="rounded-md bg-light-primary px-3 py-1.5 font-label text-label-md text-light-on-primary"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <article className="grid grid-cols-1 overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-lowest shadow-md md:grid-cols-12">
         <div className="flex flex-col justify-between gap-6 border-b border-dashed border-light-outline-variant p-8 md:col-span-7 md:border-b-0 md:border-r">
           <div className="space-y-3">
@@ -161,13 +188,13 @@ export function BookingDetailPage() {
               </div>
             ))}
             <div className="flex items-center justify-between border-t border-light-outline-variant pt-3">
-              <span className="font-title text-title-md text-light-on-surface">Total Paid</span>
+              <span className="font-title text-title-md text-light-on-surface">Total Amount</span>
               <span className="font-mono text-title-lg tabular-nums text-light-on-surface">
                 {formatINR(booking.total_amount_paise)}
               </span>
             </div>
             {booking.status === "CANCELLED" && booking.refund_amount_paise !== null && (
-              <div className="rounded-md bg-light-surface-container-low p-3 text-sm">
+              <div className="space-y-1 rounded-md bg-light-surface-container-low p-3 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="font-label text-light-on-surface-variant">
                     Refund Recorded
@@ -176,8 +203,16 @@ export function BookingDetailPage() {
                     {formatINR(booking.refund_amount_paise)}
                   </span>
                 </div>
+                {booking.cancelled_at && (
+                  <p
+                    data-testid="cancelled-at"
+                    className="font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    Cancelled at {formatEventDateTime(booking.cancelled_at)}
+                  </p>
+                )}
                 {booking.cancel_reason && (
-                  <p className="mt-1 font-body text-body-sm text-light-on-surface-variant">
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
                     Reason: {booking.cancel_reason}
                   </p>
                 )}
@@ -187,21 +222,11 @@ export function BookingDetailPage() {
         </div>
 
         <div className="flex flex-col items-center justify-between gap-6 bg-light-surface-container-low p-8 text-center md:col-span-5">
-          <div className="space-y-2">
-            <span className="font-label text-label-md uppercase tracking-wider text-light-on-surface-variant">
+          <div className="space-y-3">
+            <span className="block font-label text-label-md uppercase tracking-wider text-light-on-surface-variant">
               Digital Entry Pass
             </span>
-            <div className="mx-auto flex h-40 w-40 flex-col items-center justify-center gap-2 rounded-lg border border-light-outline-variant bg-white p-4 shadow-sm">
-              <span className="material-symbols-outlined text-5xl text-brand-ink" aria-hidden="true">
-                qr_code_2
-              </span>
-              <span className="break-all font-mono text-xs text-light-on-surface">
-                {booking.qr_token}
-              </span>
-            </div>
-            <p className="font-body text-body-sm text-light-on-surface-variant">
-              Present this pass code at {booking.event.gate_info ?? "venue entry"}.
-            </p>
+            <QrPassCode token={booking.qr_token} gateInfo={booking.event.gate_info} />
           </div>
 
           <div className="flex w-full flex-col gap-2">

@@ -21,6 +21,7 @@ export function EventDetailsPage() {
   const [event, setEvent] = useState<EventDetailOut | null>(null);
   const [seatMap, setSeatMap] = useState<EventSeatMapOut | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
@@ -29,49 +30,78 @@ export function EventDetailsPage() {
   const [bookingError, setBookingError] = useState<string | null>(null);
 
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+  const requestSeqRef = useRef(0);
 
-  const loadEventDetails = useCallback(async () => {
-    if (!id) {
-      setLoadError("Missing event ID.");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [detailData, seatData] = await Promise.all([
-        api.events.getById(id),
-        api.events.getSeats(id),
-      ]);
-      setEvent(detailData);
-      setSeatMap(seatData);
+  const loadEventDetails = useCallback(
+    async (options: { background?: boolean } = {}) => {
+      const isBackground = Boolean(options.background);
+      if (!id) {
+        if (!isBackground) {
+          setLoadError("Missing event ID.");
+          setLoading(false);
+        }
+        return;
+      }
 
-      // Reconcile current selections if refreshed after a booking conflict
-      const availableSeatSet = new Set(
-        seatData.seats.filter((seat) => seat.status === "AVAILABLE").map((seat) => seat.id)
-      );
-      setSelectedSeatIds((prev) => prev.filter((seatId) => availableSeatSet.has(seatId)));
+      const reqId = ++requestSeqRef.current;
+      if (isBackground) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+        setLoadError(null);
+      }
 
-      const tierCaps = new Map(detailData.tiers.map((tier) => [tier.id, tier.available_seats]));
-      setGaQuantities((prev) => {
-        const next: Record<string, number> = {};
-        for (const [tierId, qty] of Object.entries(prev)) {
-          const cap = tierCaps.get(tierId) ?? 0;
-          const clamped = Math.min(qty, cap);
-          if (clamped > 0) {
-            next[tierId] = clamped;
+      try {
+        const [detailData, seatData] = await Promise.all([
+          api.events.getById(id),
+          api.events.getSeats(id),
+        ]);
+        if (requestSeqRef.current !== reqId) {
+          return;
+        }
+        setEvent(detailData);
+        setSeatMap(seatData);
+
+        // Reconcile current selections if refreshed after a booking conflict
+        const availableSeatSet = new Set(
+          seatData.seats.filter((seat) => seat.status === "AVAILABLE").map((seat) => seat.id)
+        );
+        setSelectedSeatIds((prev) => prev.filter((seatId) => availableSeatSet.has(seatId)));
+
+        const tierCaps = new Map(detailData.tiers.map((tier) => [tier.id, tier.available_seats]));
+        setGaQuantities((prev) => {
+          const next: Record<string, number> = {};
+          for (const [tierId, qty] of Object.entries(prev)) {
+            const cap = tierCaps.get(tierId) ?? 0;
+            const clamped = Math.min(qty, cap);
+            if (clamped > 0) {
+              next[tierId] = clamped;
+            }
+          }
+          return next;
+        });
+      } catch (error) {
+        if (requestSeqRef.current !== reqId) {
+          return;
+        }
+        if (!isBackground) {
+          setLoadError(error instanceof ApiError ? error.message : "Unable to load event details.");
+        }
+      } finally {
+        if (requestSeqRef.current === reqId) {
+          if (isBackground) {
+            setRefreshing(false);
+          } else {
+            setLoading(false);
           }
         }
-        return next;
-      });
-    } catch (error) {
-      setLoadError(error instanceof ApiError ? error.message : "Unable to load event details.");
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+      }
+    },
+    [id]
+  );
 
   useEffect(() => {
+    idempotencyRef.current = null;
     void loadEventDetails();
   }, [loadEventDetails]);
 
@@ -184,9 +214,12 @@ export function EventDetailsPage() {
       });
     } catch (error) {
       if (error instanceof ApiError) {
+        if (error.code === "IDEMPOTENCY_KEY_CONFLICT") {
+          idempotencyRef.current = null;
+        }
         setBookingError(error.message);
         if (error.status === 409) {
-          await loadEventDetails();
+          await loadEventDetails({ background: true });
         }
       } else {
         setBookingError("Unable to complete booking right now. Please retry.");
@@ -283,6 +316,11 @@ export function EventDetailsPage() {
             <span className="font-mono text-mono-md tabular-nums text-light-on-surface">
               {formatEventDateTime(event.event_date)}
             </span>
+            {event.duration_minutes !== null && (
+              <span className="mt-0.5 block font-mono text-xs tabular-nums text-light-on-surface-variant">
+                Duration: {event.duration_minutes} mins
+              </span>
+            )}
           </div>
           <div>
             <span className="block font-label text-label-sm uppercase text-light-on-surface-variant">
@@ -385,39 +423,69 @@ export function EventDetailsPage() {
                   </div>
 
                   {tier.is_assigned_seating ? (
-                    <div className="space-y-3 border-t border-light-outline-variant pt-4">
-                      {rows.map(([rowLabel, rowSeats]) => (
-                        <div key={rowLabel} className="flex flex-wrap items-center gap-2">
-                          <span className="w-14 font-mono text-mono-md text-light-on-surface-variant">
-                            Row {rowLabel}
-                          </span>
-                          <div className="flex flex-wrap gap-2">
-                            {rowSeats.map((seat) => {
-                              const isSelected = selectedSeatIds.includes(seat.id);
-                              const isAvailable = bookable && seat.status === "AVAILABLE";
-                              return (
-                                <button
-                                  key={seat.id}
-                                  type="button"
-                                  disabled={!isAvailable}
-                                  aria-pressed={isSelected}
-                                  aria-label={`Seat ${seat.seat_code} (${tier.name}) — ${seat.status}`}
-                                  onClick={() => toggleSeat(seat)}
-                                  className={`min-w-[3rem] rounded-md border px-3 py-1.5 font-mono text-xs tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary ${
-                                    isSelected
-                                      ? "border-light-primary bg-light-primary text-light-on-primary"
-                                      : isAvailable
-                                        ? "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:border-light-primary"
-                                        : "cursor-not-allowed border-light-outline-variant/50 bg-light-surface-container text-light-on-surface-variant/60 line-through"
-                                  }`}
-                                >
-                                  {seat.seat_code}
-                                </button>
-                              );
-                            })}
+                    <div className="space-y-4 border-t border-light-outline-variant pt-4">
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-light-on-surface-variant">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-3.5 w-3.5 rounded-sm border border-light-outline-variant bg-light-surface-container-lowest"
+                            aria-hidden="true"
+                          />
+                          Available
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-3.5 w-3.5 rounded-sm border border-light-primary bg-light-primary"
+                            aria-hidden="true"
+                          />
+                          Selected
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-3.5 w-3.5 rounded-sm border border-light-outline-variant/50 bg-light-surface-container"
+                            aria-hidden="true"
+                          />
+                          Unavailable
+                        </span>
+                      </div>
+
+                      {rows.length === 0 ? (
+                        <p className="font-body text-body-sm text-light-on-surface-variant">
+                          No individual seats are configured for this tier yet.
+                        </p>
+                      ) : (
+                        rows.map(([rowLabel, rowSeats]) => (
+                          <div key={rowLabel} className="flex flex-wrap items-center gap-2">
+                            <span className="w-14 font-mono text-mono-md text-light-on-surface-variant">
+                              Row {rowLabel}
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {rowSeats.map((seat) => {
+                                const isSelected = selectedSeatIds.includes(seat.id);
+                                const isAvailable = bookable && seat.status === "AVAILABLE";
+                                return (
+                                  <button
+                                    key={seat.id}
+                                    type="button"
+                                    disabled={!isAvailable}
+                                    aria-pressed={isSelected}
+                                    aria-label={`Seat ${seat.seat_code} (${tier.name}) — ${seat.status}`}
+                                    onClick={() => toggleSeat(seat)}
+                                    className={`min-w-[3rem] rounded-md border px-3 py-1.5 font-mono text-xs tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary ${
+                                      isSelected
+                                        ? "border-light-primary bg-light-primary text-light-on-primary"
+                                        : isAvailable
+                                          ? "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:border-light-primary"
+                                          : "cursor-not-allowed border-light-outline-variant/50 bg-light-surface-container text-light-on-surface-variant/60 line-through"
+                                    }`}
+                                  >
+                                    {seat.seat_code}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        ))
+                      )}
                     </div>
                   ) : (
                     <div className="flex items-center justify-between border-t border-light-outline-variant pt-4">
@@ -468,6 +536,12 @@ export function EventDetailsPage() {
             <Typography variant="display" as="h2" className="text-2xl">
               Booking Summary
             </Typography>
+
+            {refreshing && (
+              <p role="status" className="font-body text-body-sm text-light-on-surface-variant">
+                Updating seat availability...
+              </p>
+            )}
 
             {bookingError && (
               <div

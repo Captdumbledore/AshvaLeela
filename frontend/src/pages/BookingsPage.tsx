@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { BookingDetailOut, BookingFilterOption } from "../api/types";
@@ -38,19 +38,29 @@ export function BookingsPage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [bookingToCancel, setBookingToCancel] = useState<BookingDetailOut | null>(null);
+  const requestSeqRef = useRef(0);
 
   const loadBookings = useCallback(async () => {
+    const reqId = ++requestSeqRef.current;
     setLoading(true);
     setErrorMessage(null);
     try {
       const response = await api.bookings.getMyBookings(filterMode);
+      if (requestSeqRef.current !== reqId) {
+        return;
+      }
       setBookings(response.items);
     } catch (error) {
+      if (requestSeqRef.current !== reqId) {
+        return;
+      }
       setErrorMessage(
         error instanceof ApiError ? error.message : "Unable to load your bookings."
       );
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === reqId) {
+        setLoading(false);
+      }
     }
   }, [filterMode]);
 
@@ -59,7 +69,11 @@ export function BookingsPage() {
   }, [loadBookings]);
 
   function handleBookingCancelled(updated: BookingDetailOut) {
-    setBookings((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    setBookings((prev) =>
+      filterMode === "upcoming"
+        ? prev.filter((item) => item.id !== updated.id)
+        : prev.map((item) => (item.id === updated.id ? updated : item))
+    );
   }
 
   return (

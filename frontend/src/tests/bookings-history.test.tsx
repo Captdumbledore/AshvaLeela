@@ -148,7 +148,12 @@ describe("Booking History and Cancellation flow", () => {
     renderAt("/bookings/bkg-up");
 
     expect(await screen.findByText(/REF #AL-BKG-1001/)).toBeInTheDocument();
-    expect(screen.getByText(/QR-AL-1001/)).toBeInTheDocument();
+    const qrSvg = screen.getByRole("img", { name: /QR pass code for QR-AL-1001/i });
+    expect(qrSvg.tagName.toLowerCase()).toBe("svg");
+    expect(qrSvg.querySelector("path")?.getAttribute("d")).toBeTruthy();
+    expect(screen.getByTestId("qr-token-text")).toHaveTextContent("QR-AL-1001");
+    expect(screen.getByText("Total Amount")).toBeInTheDocument();
+    expect(screen.queryByText("Total Paid")).not.toBeInTheDocument();
     expect(screen.getAllByText(/₹2,500/).length).toBeGreaterThanOrEqual(2);
 
     await user.click(screen.getByRole("button", { name: "Cancel Booking" }));
@@ -156,5 +161,91 @@ describe("Booking History and Cancellation flow", () => {
 
     expect(await screen.findByText("Cancelled")).toBeInTheDocument();
     expect(screen.getByText("Refund Recorded")).toBeInTheDocument();
+    expect(screen.getByTestId("cancelled-at")).toBeInTheDocument();
+  });
+
+  it("removes cancelled booking from Upcoming filter and ignores stale tab responses", async () => {
+    const user = userEvent.setup();
+    const cancelledBooking = {
+      ...UPCOMING_BOOKING,
+      status: "CANCELLED",
+      refund_amount_paise: 250000,
+      cancelled_at: "2026-12-12T01:00:00Z",
+    };
+
+    let resolveStaleUpcoming!: (value: Response) => void;
+    const secondUpcoming = {
+      ...UPCOMING_BOOKING,
+      id: "bkg-stale",
+      booking_ref: "AL-STALE-99",
+      event: { ...UPCOMING_BOOKING.event, title: "Stale Upcoming Event" },
+    };
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(CUSTOMER_USER))
+      // Initial All load
+      .mockResolvedValueOnce(jsonResponse({ items: [UPCOMING_BOOKING], total: 1 }))
+      // Upcoming load (pending first, will resolve stale AFTER Cancelled)
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveStaleUpcoming = resolve;
+          }),
+      )
+      // Cancelled load resolves immediately
+      .mockResolvedValueOnce(jsonResponse({ items: [cancelledBooking], total: 1 }))
+      // Re-click Upcoming resolves fresh UPCOMING_BOOKING
+      .mockResolvedValueOnce(jsonResponse({ items: [UPCOMING_BOOKING], total: 1 }))
+      // Cancel mutation on Upcoming tab
+      .mockResolvedValueOnce(jsonResponse(cancelledBooking));
+
+    renderAt("/bookings");
+    expect(await screen.findByText("Future Symphony")).toBeInTheDocument();
+
+    // Rapidly switch Upcoming -> Cancelled so Upcoming becomes stale
+    await user.click(screen.getByRole("button", { name: "Upcoming" }));
+    await user.click(screen.getByRole("button", { name: "Cancelled" }));
+
+    expect(await screen.findByText(/AL-BKG-1001/)).toBeInTheDocument();
+    resolveStaleUpcoming(jsonResponse({ items: [secondUpcoming], total: 1 }));
+    await waitFor(() =>
+      expect(screen.queryByText("Stale Upcoming Event")).not.toBeInTheDocument(),
+    );
+
+    // Switch cleanly to Upcoming and cancel the booking -> it leaves the Upcoming list
+    await user.click(screen.getByRole("button", { name: "Upcoming" }));
+    expect(await screen.findByRole("button", { name: "Cancel Booking" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel Booking" }));
+    await user.click(screen.getByRole("button", { name: "Confirm Cancellation" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("Future Symphony")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText(/No bookings found/i)).toBeInTheDocument();
+  });
+
+  it("shows non-blocking error alert when background refresh fails on BookingDetailPage with routeState", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(CUSTOMER_USER))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Refresh timed out", code: "TIMEOUT" }, 504));
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/bookings/bkg-up",
+            state: { justBooked: true, booking: UPCOMING_BOOKING },
+          },
+        ]}
+      >
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/REF #AL-BKG-1001/)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Refresh timed out");
+    expect(screen.getByTestId("qr-token-text")).toHaveTextContent("QR-AL-1001");
   });
 });
