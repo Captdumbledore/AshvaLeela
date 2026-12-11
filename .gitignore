@@ -24,6 +24,7 @@ node_modules/
 dist/
 build/
 .vite/
+*.tsbuildinfo
 
 # Local PostgreSQL data / logs
 pgdata/
