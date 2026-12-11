@@ -1,0 +1,23 @@
+[project]
+name = "ashvaleela-backend"
+version = "0.1.0"
+description = "AshvaLeela Event Ticket Booking System Backend"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --strict-markers"
+markers = [
+    "unit: fast unit tests without database",
+    "integration: API and PostgreSQL integration tests",
+    "concurrency: multi-threaded PostgreSQL locking and race-condition tests",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
