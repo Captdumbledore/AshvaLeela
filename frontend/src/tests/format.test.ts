@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { canCancelBooking, formatINR, isEventBookable } from "../utils/format";
+import {
+  canCancelBooking,
+  formatINR,
+  isEventBookable,
+  paiseToRupeesInput,
+  rupeesToPaise,
+} from "../utils/format";
 
 describe("formatINR", () => {
   it("formats whole-rupee paise amounts in en-IN grouping without trailing decimals", () => {
@@ -44,5 +50,22 @@ describe("canCancelBooking", () => {
 
   it("rejects cancellation for non-CONFIRMED bookings", () => {
     expect(canCancelBooking("CANCELLED", "2026-12-20T10:00:00Z", now)).toBe(false);
+  });
+});
+
+describe("rupeesToPaise and paiseToRupeesInput", () => {
+  it("converts valid INR strings to integer paise cleanly", () => {
+    expect(rupeesToPaise("0")).toBe(0);
+    expect(rupeesToPaise("1250")).toBe(125000);
+    expect(rupeesToPaise("1250.50")).toBe(125050);
+    expect(rupeesToPaise("19.99")).toBe(1999);
+    expect(rupeesToPaise("-10")).toBeNull();
+    expect(rupeesToPaise("12.345")).toBeNull();
+    expect(rupeesToPaise("")).toBeNull();
+  });
+
+  it("formats paise back to rupee form input strings", () => {
+    expect(paiseToRupeesInput(125000)).toBe("1250");
+    expect(paiseToRupeesInput(125050)).toBe("1250.50");
   });
 });

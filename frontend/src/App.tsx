@@ -8,26 +8,13 @@ import { AppHeader } from "./components/layout/AppHeader";
 import { MobileBottomNav } from "./components/layout/MobileBottomNav";
 import { Card } from "./components/ui/Card";
 import { Typography } from "./components/ui/Typography";
+import { AdminDashboardPage } from "./pages/AdminDashboardPage";
+import { AdminEventFormPage } from "./pages/AdminEventFormPage";
 import { AuthPage } from "./pages/AuthPage";
 import { BookingDetailPage } from "./pages/BookingDetailPage";
 import { BookingsPage } from "./pages/BookingsPage";
 import { DiscoveryPage } from "./pages/DiscoveryPage";
 import { EventDetailsPage } from "./pages/EventDetailsPage";
-
-function AdminPortalPlaceholder() {
-  return (
-    <Card variant="elevated" className="mx-auto max-w-3xl space-y-3 border-light-outline-variant p-8">
-      <Typography variant="label">Administrator Portal</Typography>
-      <Typography variant="display" as="h1" className="text-3xl">
-        Organizer Admin
-      </Typography>
-      <Typography variant="body" className="text-light-on-surface-variant">
-        Admin-only route verified via backend user role. Event management and KPIs arrive in Phase
-        5D.
-      </Typography>
-    </Card>
-  );
-}
 
 export function AppRoutes() {
   const { user, logout } = useAuth();
@@ -59,7 +46,9 @@ export function AppRoutes() {
             <Route path="/bookings/:id" element={<BookingDetailPage />} />
           </Route>
           <Route element={<AdminRoute />}>
-            <Route path="/admin" element={<AdminPortalPlaceholder />} />
+            <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route path="/admin/events/new" element={<AdminEventFormPage />} />
+            <Route path="/admin/events/:id/edit" element={<AdminEventFormPage />} />
           </Route>
           <Route
             path="*"

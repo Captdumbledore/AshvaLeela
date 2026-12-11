@@ -90,7 +90,9 @@ describe("Protected routes and AuthPage", () => {
     );
 
     renderAppAt(["/admin"]);
-    expect(await screen.findByRole("heading", { name: "Organizer Admin" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /Events & Seat Inventory/i }),
+    ).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Sign Out" }));

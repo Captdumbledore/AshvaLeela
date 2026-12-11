@@ -82,3 +82,26 @@ export function generateIdempotencyKey(): string {
   }
   return `al-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+export function toDateTimeLocalInput(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const pad = (val: number) => String(val).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+export function toIsoDateTime(localValue: string): string | null {
+  const cleaned = localValue.trim();
+  if (!cleaned) {
+    return null;
+  }
+  const date = new Date(cleaned);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return date.toISOString();
+}

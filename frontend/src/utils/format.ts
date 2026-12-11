@@ -54,3 +54,29 @@ export function canCancelBooking(
   }
   return now.getTime() < eventTimestamp;
 }
+
+/**
+ * Parses an INR rupee form input (e.g. "1250" or "1250.50") into non-negative integer paise.
+ * Returns null if invalid or more than two fractional decimal places are provided.
+ */
+export function rupeesToPaise(input: string): number | null {
+  const cleaned = input.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) {
+    return null;
+  }
+  const value = Number(cleaned);
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  return Math.round(value * 100);
+}
+
+/**
+ * Formats integer paise back into a clean rupee string for numeric form inputs.
+ */
+export function paiseToRupeesInput(paise: number): string {
+  if (paise % 100 === 0) {
+    return String(paise / 100);
+  }
+  return (paise / 100).toFixed(2);
+}
