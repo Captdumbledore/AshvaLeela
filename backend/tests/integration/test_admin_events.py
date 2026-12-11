@@ -510,3 +510,348 @@ def test_admin_dashboard_metrics_and_search(
     assert data["total_seats_remaining"] == 48
     assert data["avg_occupancy_pct"] == 4.0
     assert len(data["events"]) == 1
+
+
+def test_update_event_rejects_explicit_null_for_non_nullable_fields(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _, admin_headers = _create_user(db_session, email="adm_null@ashvaleela.in", role=UserRole.ADMIN)
+    created = client.post("/api/events", json=_sample_ga_payload(), headers=admin_headers).json()
+    event_id = created["id"]
+
+    for field in (
+        "title",
+        "description",
+        "category",
+        "status",
+        "venue_name",
+        "city",
+        "event_date",
+        "is_featured",
+    ):
+        resp = client.put(f"/api/events/{event_id}", json={field: None}, headers=admin_headers)
+        assert resp.status_code == 422, f"Expected 422 for {field}=None, got {resp.status_code}"
+
+    # Partial update with omitted fields still succeeds
+    ok = client.put(
+        f"/api/events/{event_id}",
+        json={"title": "Updated Partial Title"},
+        headers=admin_headers,
+    )
+    assert ok.status_code == 200
+    assert ok.json()["title"] == "Updated Partial Title"
+
+
+def test_update_event_duplicate_code_returns_409_and_rolls_back(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _, admin_headers = _create_user(
+        db_session, email="adm_updup@ashvaleela.in", role=UserRole.ADMIN
+    )
+    ev1 = client.post(
+        "/api/events",
+        json=_sample_ga_payload(event_code="AL-UPD-001", title="First Original Event"),
+        headers=admin_headers,
+    ).json()
+    ev2 = client.post(
+        "/api/events",
+        json=_sample_ga_payload(event_code="AL-UPD-002", title="Second Original Event"),
+        headers=admin_headers,
+    ).json()
+
+    dup_resp = client.put(
+        f"/api/events/{ev2['id']}",
+        json={"title": "Should Rollback Title", "event_code": ev1["event_code"]},
+        headers=admin_headers,
+    )
+    assert dup_resp.status_code == 409
+    assert dup_resp.json()["code"] == "EVENT_CODE_EXISTS"
+
+    db_session.expire_all()
+    refetched = client.get(f"/api/events/{ev2['id']}", headers=admin_headers).json()
+    assert refetched["title"] == "Second Original Event"
+    assert refetched["event_code"] == "AL-UPD-002"
+
+
+def test_create_event_mixed_auto_and_explicit_rows_reserves_explicit_labels(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _, admin_headers = _create_user(
+        db_session, email="adm_mixrow@ashvaleela.in", role=UserRole.ADMIN
+    )
+    _, cust_headers = _create_user(
+        db_session, email="cust_mixrow@ashvaleela.in", role=UserRole.CUSTOMER
+    )
+
+    payload = {
+        "title": "Mixed Explicit and Auto Rows Concert",
+        "description": "Tier 1 omits rows while Tier 2 explicitly claims Row A.",
+        "category": "LIVE_MUSIC",
+        "status": "ON_SALE",
+        "venue_name": "NCPA Grand Theatre",
+        "city": "Mumbai",
+        "event_date": _future_iso(15),
+        "tiers": [
+            {
+                "name": "Auto Balcony",
+                "price_paise": 75000,
+                "is_assigned_seating": True,
+                "total_capacity": 4,
+            },
+            {
+                "name": "Explicit Orchestra",
+                "price_paise": 150000,
+                "is_assigned_seating": True,
+                "total_capacity": 3,
+                "rows": [{"row_label": "A", "seat_count": 3}],
+            },
+        ],
+    }
+
+    resp = client.post("/api/events", json=payload, headers=admin_headers)
+    assert resp.status_code == 201
+    event_id = resp.json()["id"]
+
+    seats = client.get(f"/api/events/{event_id}/seats", headers=cust_headers).json()["seats"]
+    assert len(seats) == 7
+    auto_seats = [s["seat_code"] for s in seats if s["tier_name"] == "Auto Balcony"]
+    explicit_seats = [s["seat_code"] for s in seats if s["tier_name"] == "Explicit Orchestra"]
+    assert explicit_seats == ["A1", "A2", "A3"]
+    assert auto_seats == ["B1", "B2", "B3", "B4"]
+
+
+def test_add_seats_boundaries_and_sold_out_to_selling_fast(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _, admin_headers = _create_user(db_session, email="adm_bnd@ashvaleela.in", role=UserRole.ADMIN)
+
+    # Multi-GA event -> missing tier_id returns 400 TIER_ID_REQUIRED
+    multi_ga = client.post(
+        "/api/events",
+        json={
+            "title": "Multi GA Tiers Conference",
+            "description": "Two GA tiers.",
+            "category": "CONFERENCES",
+            "status": "ON_SALE",
+            "venue_name": "BIC",
+            "city": "Bengaluru",
+            "event_date": _future_iso(20),
+            "tiers": [
+                {
+                    "name": "Early Bird",
+                    "price_paise": 50000,
+                    "is_assigned_seating": False,
+                    "total_capacity": 20,
+                },
+                {
+                    "name": "Regular",
+                    "price_paise": 90000,
+                    "is_assigned_seating": False,
+                    "total_capacity": 30,
+                },
+            ],
+        },
+        headers=admin_headers,
+    ).json()
+
+    missing_tier = client.post(
+        f"/api/events/{multi_ga['id']}/add-seats",
+        json={"amount": 10},
+        headers=admin_headers,
+    )
+    assert missing_tier.status_code == 400
+    assert missing_tier.json()["code"] == "TIER_ID_REQUIRED"
+
+    # Zero & negative amounts -> 422
+    assert (
+        client.post(
+            f"/api/events/{multi_ga['id']}/add-seats",
+            json={"tier_id": multi_ga["tiers"][0]["id"], "amount": 0},
+            headers=admin_headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"/api/events/{multi_ga['id']}/add-seats",
+            json={"tier_id": multi_ga["tiers"][0]["id"], "amount": -5},
+            headers=admin_headers,
+        ).status_code
+        == 422
+    )
+
+    # tier_id belonging to another event -> 404
+    other_ev = client.post("/api/events", json=_sample_ga_payload(), headers=admin_headers).json()
+    wrong_tier = client.post(
+        f"/api/events/{multi_ga['id']}/add-seats",
+        json={"tier_id": other_ev["tiers"][0]["id"], "amount": 10},
+        headers=admin_headers,
+    )
+    assert wrong_tier.status_code == 404
+    assert wrong_tier.json()["code"] == "TIER_NOT_FOUND"
+
+    # Adding seats to CANCELLED event -> 400 EVENT_CANCELLED
+    client.put(
+        f"/api/events/{other_ev['id']}",
+        json={"status": "CANCELLED"},
+        headers=admin_headers,
+    )
+    cancelled_add = client.post(
+        f"/api/events/{other_ev['id']}/add-seats",
+        json={"amount": 10},
+        headers=admin_headers,
+    )
+    assert cancelled_add.status_code == 400
+    assert cancelled_add.json()["code"] == "EVENT_CANCELLED"
+
+    # SOLD_OUT -> SELLING_FAST boundary (90 cap, 0 avail -> +10 => 100 cap, 10 avail <= 15%)
+    sold_out_event = Event(
+        event_code="AL-2027-SO90",
+        title="Sold Out Boundary Concert",
+        description="Boundary transition check.",
+        category=EventCategory.LIVE_MUSIC,
+        status=EventStatus.SOLD_OUT,
+        venue_name="NCPA",
+        city="Mumbai",
+        event_date=datetime.now(UTC) + timedelta(days=25),
+    )
+    db_session.add(sold_out_event)
+    db_session.flush()
+    so_tier = TicketTier(
+        event_id=sold_out_event.id,
+        name="Standing GA",
+        price_paise=45000,
+        is_assigned_seating=False,
+        total_capacity=90,
+        available_seats=0,
+    )
+    db_session.add(so_tier)
+    db_session.flush()
+
+    res = client.post(
+        f"/api/events/{sold_out_event.id}/add-seats",
+        json={"tier_id": str(so_tier.id), "amount": 10},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200
+    detail = client.get(f"/api/events/{sold_out_event.id}", headers=admin_headers).json()
+    assert detail["total_capacity"] == 100
+    assert detail["total_available_seats"] == 10
+    assert detail["status"] == "SELLING_FAST"
+
+
+def test_admin_dashboard_excludes_cancelled_old_bookings_and_inactive_events(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    buyer, _ = _create_user(db_session, email="buyer_kpi@ashvaleela.in", role=UserRole.CUSTOMER)
+    _, admin_headers = _create_user(db_session, email="adm_kpi@ashvaleela.in", role=UserRole.ADMIN)
+
+    active_ev = client.post(
+        "/api/events",
+        json=_sample_ga_payload(title="Active KPI Event", capacity=100, price_paise=100000),
+        headers=admin_headers,
+    ).json()
+    client.post(
+        "/api/events",
+        json=_sample_assigned_payload(status="DRAFT", title="Draft Excluded Event"),
+        headers=admin_headers,
+    )
+    cancelled_ev = client.post(
+        "/api/events",
+        json=_sample_ga_payload(title="Cancelled Excluded Event", capacity=50, price_paise=50000),
+        headers=admin_headers,
+    ).json()
+    client.put(
+        f"/api/events/{cancelled_ev['id']}",
+        json={"status": "CANCELLED"},
+        headers=admin_headers,
+    )
+
+    tier_id = active_ev["tiers"][0]["id"]
+    tier = db_session.execute(select(TicketTier).where(TicketTier.id == tier_id)).scalar_one()
+    tier.available_seats = 92
+
+    now = datetime.now(UTC)
+    # 1) Recent confirmed booking: 3 tickets, 300,000 paise -> included in 30d + gross revenue
+    b_recent = Booking(
+        booking_ref="AL-KPI-1",
+        user_id=buyer.id,
+        event_id=active_ev["id"],
+        status=BookingStatus.CONFIRMED,
+        total_amount_paise=300000,
+        currency="INR",
+        qr_token="QR-KPI-1",
+        created_at=now - timedelta(days=2),
+    )
+    # 2) Old confirmed booking (>30d): 5 tickets, 500,000 paise -> excluded from 30d, in gross
+    b_old = Booking(
+        booking_ref="AL-KPI-2",
+        user_id=buyer.id,
+        event_id=active_ev["id"],
+        status=BookingStatus.CONFIRMED,
+        total_amount_paise=500000,
+        currency="INR",
+        qr_token="QR-KPI-2",
+        created_at=now - timedelta(days=45),
+    )
+    # 3) Recent cancelled booking: 4 tickets, 400,000 paise -> excluded from both
+    b_cancelled = Booking(
+        booking_ref="AL-KPI-3",
+        user_id=buyer.id,
+        event_id=active_ev["id"],
+        status=BookingStatus.CANCELLED,
+        total_amount_paise=400000,
+        refund_amount_paise=400000,
+        currency="INR",
+        qr_token="QR-KPI-3",
+        created_at=now - timedelta(days=1),
+        cancelled_at=now,
+    )
+    db_session.add_all([b_recent, b_old, b_cancelled])
+    db_session.flush()
+
+    db_session.add_all(
+        [
+            BookingItem(
+                booking_id=b_recent.id,
+                event_id=active_ev["id"],
+                tier_id=tier_id,
+                seat_id=None,
+                quantity=3,
+                unit_price_paise=100000,
+                is_active=True,
+            ),
+            BookingItem(
+                booking_id=b_old.id,
+                event_id=active_ev["id"],
+                tier_id=tier_id,
+                seat_id=None,
+                quantity=5,
+                unit_price_paise=100000,
+                is_active=True,
+            ),
+            BookingItem(
+                booking_id=b_cancelled.id,
+                event_id=active_ev["id"],
+                tier_id=tier_id,
+                seat_id=None,
+                quantity=4,
+                unit_price_paise=100000,
+                is_active=False,
+            ),
+        ]
+    )
+    db_session.flush()
+
+    dash = client.get("/api/admin/dashboard", headers=admin_headers).json()
+    assert dash["tickets_sold_30d"] == 3
+    assert dash["gross_revenue_paise"] == 800000
+    assert dash["active_events_count"] == 1
+    assert dash["total_seats_remaining"] == 92
+    assert dash["avg_occupancy_pct"] == 8.0
+    assert len(dash["events"]) == 3

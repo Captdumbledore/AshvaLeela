@@ -148,6 +148,24 @@ class UpdateEventRequest(BaseModel):
             raise ValueError("Event date must be in the future.")
         return aware
 
+    @model_validator(mode="after")
+    def _reject_explicit_nulls_for_required_columns(self) -> "UpdateEventRequest":
+        non_nullable = (
+            "event_code",
+            "title",
+            "description",
+            "category",
+            "status",
+            "venue_name",
+            "city",
+            "event_date",
+            "is_featured",
+        )
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Field '{field_name}' cannot be null.")
+        return self
+
 
 class AddSeatsRequest(BaseModel):
     """Admin payload to add capacity to a general-admission ticket tier."""

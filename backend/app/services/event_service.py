@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -42,9 +43,18 @@ def derive_published_event_status(
     return EventStatus.ON_SALE
 
 
-def sync_event_status_locked(db: Session, event: Event) -> list[TicketTier]:
-    """Lock all tiers for an event (ORDER BY id) and synchronize inventory-derived status."""
-    tiers = event_repo.list_tiers_for_event(db, event.id, lock=True)
+def sync_event_status_locked(
+    db: Session,
+    event: Event,
+    *,
+    locked_tiers: list[TicketTier] | None = None,
+) -> list[TicketTier]:
+    """Synchronize inventory-derived event status across locked tiers (ORDER BY id)."""
+    tiers = (
+        locked_tiers
+        if locked_tiers is not None
+        else event_repo.list_tiers_for_event(db, event.id, lock=True)
+    )
     total_cap = sum(t.total_capacity for t in tiers)
     total_avail = sum(t.available_seats for t in tiers)
     event.status = derive_published_event_status(
@@ -53,6 +63,26 @@ def sync_event_status_locked(db: Session, event: Event) -> list[TicketTier]:
         total_available=total_avail,
     )
     return tiers
+
+
+def _raise_integrity_conflict(exc: IntegrityError) -> NoReturn:
+    """Map known uniqueness constraint violations to structured 409 ConflictError."""
+    err_msg = str(exc.orig).lower() if exc.orig is not None else str(exc).lower()
+    if "uq_seats_event_seat_code" in err_msg:
+        raise ConflictError(
+            "Duplicate seat codes defined across ticket tiers.",
+            code="DUPLICATE_SEAT_CODE",
+        ) from exc
+    if (
+        "ix_events_event_code" in err_msg
+        or "uq_events_event_code" in err_msg
+        or "event_code" in err_msg
+    ):
+        raise ConflictError(
+            "Event code already exists.",
+            code="EVENT_CODE_EXISTS",
+        ) from exc
+    raise exc
 
 
 def _row_label_for_index(index: int) -> str:
@@ -171,7 +201,12 @@ def create_event(db: Session, payload: CreateEventRequest) -> EventDetailOut:
         db.add(event)
         db.flush()
 
-        used_rows: set[str] = set()
+        used_rows: set[str] = {
+            row.row_label
+            for tier_req in payload.tiers
+            if tier_req.is_assigned_seating and tier_req.rows
+            for row in tier_req.rows
+        }
         created_tiers: list[TicketTier] = []
         seats_to_insert: list[Seat] = []
 
@@ -216,18 +251,7 @@ def create_event(db: Session, payload: CreateEventRequest) -> EventDetailOut:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        err_msg = str(exc.orig).lower()
-        if "uq_seats_event_seat_code" in err_msg:
-            raise ConflictError(
-                "Duplicate seat codes defined across ticket tiers.",
-                code="DUPLICATE_SEAT_CODE",
-            ) from exc
-        if "ix_events_event_code" in err_msg or "event_code" in err_msg:
-            raise ConflictError(
-                "Event code already exists.",
-                code="EVENT_CODE_EXISTS",
-            ) from exc
-        raise
+        _raise_integrity_conflict(exc)
     except Exception:
         db.rollback()
         raise
@@ -262,13 +286,11 @@ def update_event(
         for field_name, value in update_data.items():
             setattr(event, field_name, value)
 
-        tiers = sync_event_status_locked(db, event)
+        tiers = sync_event_status_locked(db, event, locked_tiers=tiers)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise ConflictError(
-            "Event update violates uniqueness constraints.", code="CONFLICT"
-        ) from exc
+        _raise_integrity_conflict(exc)
     except Exception:
         db.rollback()
         raise
@@ -361,7 +383,7 @@ def add_seats(
         target_tier.total_capacity += payload.amount
         target_tier.available_seats += payload.amount
 
-        sync_event_status_locked(db, event)
+        sync_event_status_locked(db, event, locked_tiers=tiers)
         db.commit()
     except Exception:
         db.rollback()

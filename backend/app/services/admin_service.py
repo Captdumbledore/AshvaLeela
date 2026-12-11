@@ -21,6 +21,7 @@ def get_admin_dashboard(db: Session, *, q: str | None = None) -> AdminDashboardO
             .join(Booking, Booking.id == BookingItem.booking_id)
             .where(
                 Booking.status == BookingStatus.CONFIRMED,
+                BookingItem.is_active.is_(True),
                 Booking.created_at >= since_30d,
             )
         ).scalar_one()
@@ -47,7 +48,24 @@ def get_admin_dashboard(db: Session, *, q: str | None = None) -> AdminDashboardO
         round(((total_cap - total_avail) / total_cap) * 100, 1) if total_cap > 0 else 0.0
     )
 
-    filtered_events = event_repo.list_events(db, include_drafts=True, q=q) if q else all_events
+    if q and q.strip():
+        needle = q.strip().lower()
+        filtered_events = [
+            ev
+            for ev in all_events
+            if any(
+                needle in field.lower()
+                for field in (
+                    ev.title,
+                    ev.event_code,
+                    ev.venue_name,
+                    ev.city,
+                    ev.description,
+                )
+            )
+        ]
+    else:
+        filtered_events = all_events
 
     return AdminDashboardOut(
         tickets_sold_30d=tickets_sold_30d,
