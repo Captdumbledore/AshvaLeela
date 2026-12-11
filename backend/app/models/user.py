@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, String, func
+from sqlalchemy import DateTime, Enum, Index, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -37,6 +37,8 @@ class User(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+    __table_args__ = (Index("uq_users_lower_email", func.lower(email), unique=True),)
 
     bookings: Mapped[list["Booking"]] = relationship(
         back_populates="user",

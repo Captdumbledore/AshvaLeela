@@ -527,3 +527,9 @@ def test_idempotency_key_partial_unique_constraint(db_session: Session) -> None:
             idempotency_key="req-abc-123",
             idempotency_payload_hash="hash-2",
         )
+
+
+def test_users_lower_email_functional_unique_index(db_session: Session) -> None:
+    _make_user(db_session, email="CaseTest@AshvaLeela.in")
+    with pytest.raises(IntegrityError):
+        _make_user(db_session, email="casetest@ashvaleela.in")

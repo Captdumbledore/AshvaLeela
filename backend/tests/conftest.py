@@ -71,3 +71,14 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def committed_session_factory(test_engine, setup_test_schema):
+    """Provide a real committed sessionmaker for multi-threaded concurrency tests."""
+    return sessionmaker(
+        bind=test_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
