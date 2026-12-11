@@ -144,14 +144,24 @@ def test_book_assigned_and_ga_tiers_records_paise_snapshot_and_syncs_status(
 
     # Price snapshot stays intact even if tier price changes later
     ga_tier.price_paise = 999999
-    db_session.flush()
+    db_session.commit()
     detail = client.get(f"/api/bookings/{body['id']}", headers=cust_headers).json()
     assert detail["total_amount_paise"] == 350000
+    ga_item = next(item for item in detail["items"] if item["seat_id"] is None)
+    assert ga_item["unit_price_paise"] == 50000
+    assert ga_item["quantity"] == 2
+    assigned_items = [item for item in detail["items"] if item["seat_id"] is not None]
+    assert all(item["unit_price_paise"] == 125000 for item in assigned_items)
+
+    # Cancelling after tier price increase uses original snapshot, not current tier price
+    cancelled = client.post(f"/api/bookings/{body['id']}/cancel", headers=cust_headers)
+    assert cancelled.status_code == 200
+    assert cancelled.json()["refund_amount_paise"] == 350000
 
     db_session.refresh(event)
-    assert event.status == EventStatus.SOLD_OUT
-    assert seeded["assigned_tier"].available_seats == 0
-    assert ga_tier.available_seats == 0
+    assert event.status == EventStatus.ON_SALE
+    assert seeded["assigned_tier"].available_seats == 2
+    assert ga_tier.available_seats == 2
 
 
 def test_reject_bookings_for_draft_cancelled_sold_out_past_and_invalid_inputs(
@@ -410,3 +420,172 @@ def test_cancel_rejected_after_event_start_and_rollback_on_db_error(
         .all()
     )
     assert created_bookings == []
+
+
+def test_booking_detail_and_cancel_auth_and_not_found(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    owner, owner_headers = _create_user(
+        db_session, email="auth_own@ashvaleela.in", role=UserRole.CUSTOMER
+    )
+    _, admin_headers = _create_user(db_session, email="auth_adm@ashvaleela.in", role=UserRole.ADMIN)
+    seeded = _seed_mixed_event(db_session, ga_capacity=3)
+
+    booked = client.post(
+        f"/api/events/{seeded['event'].id}/book",
+        json={"tier_items": [{"tier_id": str(seeded["ga_tier"].id), "quantity": 1}]},
+        headers=owner_headers,
+    ).json()
+    booking_id = booked["id"]
+
+    # Unauthenticated -> 401
+    assert client.get(f"/api/bookings/{booking_id}").status_code == 401
+    assert client.post(f"/api/bookings/{booking_id}/cancel").status_code == 401
+
+    # Admin can view another customer's booking -> 200
+    admin_view = client.get(f"/api/bookings/{booking_id}", headers=admin_headers)
+    assert admin_view.status_code == 200
+    assert admin_view.json()["user_id"] == str(owner.id)
+
+    # Nonexistent booking -> 404
+    missing_id = "00000000-0000-0000-0000-000000000099"
+    assert client.get(f"/api/bookings/{missing_id}", headers=owner_headers).status_code == 404
+    assert (
+        client.post(f"/api/bookings/{missing_id}/cancel", headers=owner_headers).status_code == 404
+    )
+
+
+def test_cancel_rollback_on_mid_transaction_error_preserves_all_state(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, buyer_headers = _create_user(
+        db_session, email="cancel_rb@ashvaleela.in", role=UserRole.CUSTOMER
+    )
+    seeded = _seed_mixed_event(db_session, ga_capacity=4, assigned_seats_count=2)
+    event = seeded["event"]
+    seat = seeded["seats"][0]
+    ga_tier = seeded["ga_tier"]
+
+    booked = client.post(
+        f"/api/events/{event.id}/book",
+        json={
+            "seat_ids": [str(seat.id)],
+            "tier_items": [{"tier_id": str(ga_tier.id), "quantity": 2}],
+        },
+        headers=buyer_headers,
+    ).json()
+    booking_id = booked["id"]
+
+    from app.services import booking_service
+
+    def _boom_after_restore(*_args, **_kwargs):
+        raise RuntimeError("Simulated DB error during cancellation")
+
+    monkeypatch.setattr(booking_service, "sync_event_status_locked", _boom_after_restore)
+    with pytest.raises(RuntimeError, match="Simulated DB error during cancellation"):
+        client.post(f"/api/bookings/{booking_id}/cancel", headers=buyer_headers)
+
+    db_session.expire_all()
+    booking = db_session.execute(select(Booking).where(Booking.id == booking_id)).scalar_one()
+    refetched_seat = db_session.execute(select(Seat).where(Seat.id == seat.id)).scalar_one()
+    refetched_ga = db_session.execute(
+        select(TicketTier).where(TicketTier.id == ga_tier.id)
+    ).scalar_one()
+    refetched_assigned = db_session.execute(
+        select(TicketTier).where(TicketTier.id == seeded["assigned_tier"].id)
+    ).scalar_one()
+    items = (
+        db_session.execute(select(BookingItem).where(BookingItem.booking_id == booking_id))
+        .scalars()
+        .all()
+    )
+
+    assert booking.status.value == "CONFIRMED"
+    assert booking.cancelled_at is None
+    assert booking.refund_amount_paise is None
+    assert refetched_seat.status == SeatStatus.BOOKED
+    assert refetched_ga.available_seats == 2
+    assert refetched_assigned.available_seats == 1
+    assert all(item.is_active for item in items)
+
+
+def test_multi_ga_tier_booking_and_selling_fast_transitions(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _, buyer_headers = _create_user(
+        db_session, email="multi_ga@ashvaleela.in", role=UserRole.CUSTOMER
+    )
+    event = Event(
+        event_code="AL-MGA-2027",
+        title="Multi GA Festival",
+        description="Two GA tiers testing SELLING_FAST boundary.",
+        category=EventCategory.LIVE_MUSIC,
+        status=EventStatus.ON_SALE,
+        venue_name="Jayamahal Lawn",
+        city="Bengaluru",
+        event_date=datetime.now(UTC) + timedelta(days=14),
+    )
+    db_session.add(event)
+    db_session.flush()
+
+    vip_ga = TicketTier(
+        event_id=event.id,
+        name="VIP Lawn",
+        price_paise=150000,
+        is_assigned_seating=False,
+        total_capacity=10,
+        available_seats=10,
+    )
+    std_ga = TicketTier(
+        event_id=event.id,
+        name="Standard Lawn",
+        price_paise=50000,
+        is_assigned_seating=False,
+        total_capacity=10,
+        available_seats=10,
+    )
+    db_session.add_all([vip_ga, std_ga])
+    db_session.commit()
+
+    # Book 9 VIP + 8 Standard = 17 of 20 -> 3 left (<= 15% of 20) -> SELLING_FAST
+    resp = client.post(
+        f"/api/events/{event.id}/book",
+        json={
+            "tier_items": [
+                {"tier_id": str(vip_ga.id), "quantity": 9},
+                {"tier_id": str(std_ga.id), "quantity": 8},
+            ]
+        },
+        headers=buyer_headers,
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["total_amount_paise"] == 9 * 150000 + 8 * 50000
+    by_tier = {item["tier_id"]: item for item in data["items"]}
+    assert by_tier[str(vip_ga.id)]["quantity"] == 9
+    assert by_tier[str(vip_ga.id)]["unit_price_paise"] == 150000
+    assert by_tier[str(std_ga.id)]["quantity"] == 8
+    assert by_tier[str(std_ga.id)]["unit_price_paise"] == 50000
+
+    db_session.expire_all()
+    db_event = db_session.execute(select(Event).where(Event.id == event.id)).scalar_one()
+    db_vip = db_session.execute(select(TicketTier).where(TicketTier.id == vip_ga.id)).scalar_one()
+    db_std = db_session.execute(select(TicketTier).where(TicketTier.id == std_ga.id)).scalar_one()
+    assert db_vip.available_seats == 1
+    assert db_std.available_seats == 2
+    assert db_event.status == EventStatus.SELLING_FAST
+
+    # Cancel -> restores both tiers and transitions SELLING_FAST -> ON_SALE
+    cancel_resp = client.post(f"/api/bookings/{data['id']}/cancel", headers=buyer_headers)
+    assert cancel_resp.status_code == 200
+    db_session.expire_all()
+    db_event = db_session.execute(select(Event).where(Event.id == event.id)).scalar_one()
+    db_vip = db_session.execute(select(TicketTier).where(TicketTier.id == vip_ga.id)).scalar_one()
+    db_std = db_session.execute(select(TicketTier).where(TicketTier.id == std_ga.id)).scalar_one()
+    assert db_vip.available_seats == 10
+    assert db_std.available_seats == 10
+    assert db_event.status == EventStatus.ON_SALE

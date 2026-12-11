@@ -26,7 +26,7 @@ def get_event_by_id(
     if load_tiers:
         stmt = stmt.options(selectinload(Event.tiers))
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return db.execute(stmt).scalar_one_or_none()
 
 
@@ -46,7 +46,7 @@ def list_tiers_for_event(
     """Return all tiers for an event ordered deterministically by ID."""
     stmt = select(TicketTier).where(TicketTier.event_id == event_id).order_by(TicketTier.id)
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return list(db.execute(stmt).scalars().all())
 
 

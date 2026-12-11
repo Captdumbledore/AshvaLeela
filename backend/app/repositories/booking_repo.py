@@ -35,7 +35,7 @@ def get_booking_by_id(
     if load_relations:
         stmt = stmt.options(*_booking_load_options())
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return db.execute(stmt).scalar_one_or_none()
 
 

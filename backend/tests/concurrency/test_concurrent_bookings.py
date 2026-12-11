@@ -21,6 +21,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.repositories import booking_repo, event_repo, seat_repo
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -564,6 +565,84 @@ def test_concurrent_duplicate_cancellation_restores_inventory_once(
             assert booking.refund_amount_paise == 225000
     finally:
         app.dependency_overrides.clear()
+        _cleanup_committed(
+            committed_session_factory,
+            event_ids=[event_id],
+            user_ids=[u1.id],
+        )
+
+
+def test_for_update_locks_refresh_previously_loaded_orm_state(
+    committed_session_factory: sessionmaker[Session],
+) -> None:
+    [(u1, _)] = _make_committed_users(committed_session_factory, 1)
+    data = _make_committed_event(committed_session_factory, ga_capacity=10, assigned_count=2)
+    event_id = data["event_id"]
+    ga_tier_id = data["ga_tier_id"]
+    seat_id = data["seat_ids"][0]
+
+    with committed_session_factory() as setup_db:
+        booking = Booking(
+            booking_ref=f"AL-POP-{uuid.uuid4().hex[:6].upper()}",
+            user_id=u1.id,
+            event_id=event_id,
+            status=BookingStatus.CONFIRMED,
+            total_amount_paise=50000,
+            currency="INR",
+            qr_token=f"QR-POP-{uuid.uuid4().hex[:8]}",
+        )
+        setup_db.add(booking)
+        setup_db.commit()
+        booking_id = booking.id
+
+    try:
+        with committed_session_factory() as s1:
+            # Pre-load Event, TicketTier, Seat, and Booking into s1's identity map
+            pre_event = event_repo.get_event_by_id(s1, event_id, lock=False)
+            pre_tiers = event_repo.list_tiers_for_event(s1, event_id, lock=False)
+            pre_seats = seat_repo.list_seats_for_event(s1, event_id)
+            pre_booking = booking_repo.get_booking_by_id(
+                s1, booking_id, lock=False, load_relations=True
+            )
+            assert pre_event is not None and pre_event.status == EventStatus.ON_SALE
+            pre_ga = next(t for t in pre_tiers if t.id == ga_tier_id)
+            pre_seat = next(s for s in pre_seats if s.id == seat_id)
+            assert pre_ga.available_seats == 10
+            assert pre_seat.status == SeatStatus.AVAILABLE
+            assert pre_booking is not None and pre_booking.status == BookingStatus.CONFIRMED
+
+            # Independent session commits updates to PostgreSQL while s1 holds stale identity map
+            with committed_session_factory() as s2:
+                ev2 = event_repo.get_event_by_id(s2, event_id, lock=True)
+                t2 = next(
+                    t
+                    for t in event_repo.list_tiers_for_event(s2, event_id, lock=True)
+                    if t.id == ga_tier_id
+                )
+                seat2 = seat_repo.list_seats_for_event(s2, event_id, lock_ids=[seat_id])[0]
+                bk2 = booking_repo.get_booking_by_id(s2, booking_id, lock=True)
+                assert ev2 is not None and bk2 is not None
+                ev2.status = EventStatus.SELLING_FAST
+                t2.available_seats = 3
+                seat2.status = SeatStatus.BOOKED
+                bk2.status = BookingStatus.CANCELLED
+                s2.commit()
+
+            # Locking queries in s1 must refresh identity-map attributes via populate_existing=True
+            locked_event = event_repo.get_event_by_id(s1, event_id, lock=True)
+            locked_tiers = event_repo.list_tiers_for_event(s1, event_id, lock=True)
+            locked_seats = seat_repo.list_seats_for_event(s1, event_id, lock_ids=[seat_id])
+            locked_booking = booking_repo.get_booking_by_id(
+                s1, booking_id, lock=True, load_relations=True
+            )
+
+            assert locked_event is not None and locked_event.status == EventStatus.SELLING_FAST
+            refreshed_ga = next(t for t in locked_tiers if t.id == ga_tier_id)
+            assert refreshed_ga.available_seats == 3
+            assert locked_seats[0].status == SeatStatus.BOOKED
+            assert locked_booking is not None and locked_booking.status == BookingStatus.CANCELLED
+            s1.rollback()
+    finally:
         _cleanup_committed(
             committed_session_factory,
             event_ids=[event_id],

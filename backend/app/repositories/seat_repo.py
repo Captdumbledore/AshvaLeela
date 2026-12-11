@@ -21,6 +21,7 @@ def list_seats_for_event(
             .where(Seat.event_id == event_id, Seat.id.in_(lock_ids))
             .order_by(Seat.id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         return list(db.execute(stmt).scalars().all())
 
