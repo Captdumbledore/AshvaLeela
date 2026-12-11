@@ -1,8 +1,12 @@
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
+from app import models  # noqa: F401
 from app.core.config import get_settings
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.main import app
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -23,10 +27,16 @@ def test_engine():
 
 @pytest.fixture(scope="session")
 def setup_test_schema(test_engine):
-    """Ensure schema tables exist in the test database for the session."""
-    Base.metadata.create_all(bind=test_engine)
+    """Apply Alembic migrations to the test database for the test session."""
+    settings = get_settings()
+    db_url = settings.TEST_DATABASE_URL or settings.DATABASE_URL
+    backend_dir = Path(__file__).resolve().parent.parent
+    alembic_cfg = Config(str(backend_dir / "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    alembic_cfg.set_main_option("path_separator", "os")
+    alembic_cfg.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(alembic_cfg, "head")
     yield
-    Base.metadata.drop_all(bind=test_engine)
 
 
 @pytest.fixture()
