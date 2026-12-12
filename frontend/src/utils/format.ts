@@ -80,3 +80,42 @@ export function paiseToRupeesInput(paise: number): string {
   }
   return (paise / 100).toFixed(2);
 }
+
+/**
+ * Derives 1–2 uppercase initials from a user's full name for avatar monograms.
+ */
+export function getUserInitials(fullName: string): string {
+  const parts = fullName
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) {
+    return "AL";
+  }
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+/**
+ * Maps verified backend account roles to human-readable labels for profile presentation.
+ */
+export function formatAccountRole(role: string): string {
+  return role === "ADMIN" ? "Administrator" : "Member";
+}
+
+/**
+ * Formats an ISO account creation timestamp as a readable membership date.
+ */
+export function formatMemberSince(isoTimestamp: string): string {
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) {
+    return "Unavailable";
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}

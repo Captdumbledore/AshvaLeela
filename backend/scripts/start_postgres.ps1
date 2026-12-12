@@ -1,16 +1,25 @@
-$pgBase = 'C:\Users\Demo\AppData\Local\Programs\PostgreSQL\16'
-$dataDir = Join-Path $pgBase 'data'
-$logFile = Join-Path $pgBase 'postgres.log'
-$pgCtl = Join-Path $pgBase 'bin\pg_ctl.exe'
+. (Join-Path $PSScriptRoot 'postgres_common.ps1')
 
-if (-not (Test-Path $pgCtl)) {
-    throw "PostgreSQL binaries not found at $pgBase"
+try {
+    $cfg = Resolve-PostgresConfig
+}
+catch {
+    Write-Error $_.Exception.Message
+    exit 1
 }
 
-$status = & $pgCtl -D $dataDir status 2>&1
+$logParent = Split-Path -Parent $cfg.LogFile
+if (-not [string]::IsNullOrWhiteSpace($logParent) -and -not (Test-Path -LiteralPath $logParent -PathType Container)) {
+    New-Item -ItemType Directory -Path $logParent -Force | Out-Null
+}
+
+$null = & $cfg.PgCtl -D $cfg.DataDir status 2>&1
 if ($LASTEXITCODE -eq 0) {
-    Write-Output "PostgreSQL is already running."
+    Write-Output "PostgreSQL is already running ($($cfg.DataDir))."
     exit 0
 }
 
-& $pgCtl -D $dataDir -l $logFile -o "-h 127.0.0.1 -p 5432" start
+& $cfg.PgCtl -D $cfg.DataDir -l $cfg.LogFile -o "-h $($cfg.Host) -p $($cfg.Port)" start
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}

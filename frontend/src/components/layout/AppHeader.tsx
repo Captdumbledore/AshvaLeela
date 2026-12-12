@@ -1,4 +1,7 @@
+import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { buildCityOptions, type CityOption } from "../../utils/events";
+import { getUserInitials } from "../../utils/format";
 
 export interface HeaderUser {
   full_name: string;
@@ -10,19 +13,12 @@ export interface AppHeaderProps {
   selectedCity: string;
   onCityChange: (city: string) => void;
   onSignOut: () => void;
+  cities?: CityOption[] | string[];
 }
 
-const CITIES = [
-  { value: "all", label: "All Cities" },
-  { value: "Mumbai", label: "Mumbai" },
-  { value: "Bengaluru", label: "Bengaluru" },
-  { value: "New Delhi", label: "New Delhi" },
-  { value: "New York", label: "New York" },
-];
-
 const NAV_BASE_CLASS =
-  "rounded-sm py-1 font-label text-label-lg transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-brand-ink";
-const NAV_ACTIVE_CLASS = `${NAV_BASE_CLASS} border-b-2 border-light-primary-container text-on-brand-ink`;
+  "rounded-sm py-2 font-label text-label-lg transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold";
+const NAV_ACTIVE_CLASS = `${NAV_BASE_CLASS} border-b-2 border-gold text-on-brand-ink`;
 const NAV_INACTIVE_CLASS = `${NAV_BASE_CLASS} text-dark-secondary hover:text-on-brand-ink`;
 
 export function AppHeader({
@@ -30,25 +26,35 @@ export function AppHeader({
   selectedCity,
   onCityChange,
   onSignOut,
+  cities,
 }: AppHeaderProps) {
-  const { pathname, hash } = useLocation();
-  const isCategories = pathname === "/" && hash === "#categories";
-  const isDiscover = pathname === "/" && !isCategories;
+  const { pathname } = useLocation();
+  const isCategories = pathname.startsWith("/categories");
+  const isDiscover = pathname === "/";
   const isBookings = pathname.startsWith("/bookings");
   const isAdmin = pathname.startsWith("/admin");
+  const isProfile = pathname.startsWith("/profile");
+
+  const cityOptions = useMemo<CityOption[]>(() => {
+    if (!cities || cities.length === 0) {
+      return buildCityOptions();
+    }
+    const cityNames = cities.map((item) => (typeof item === "string" ? item : item.value));
+    return buildCityOptions(cityNames);
+  }, [cities]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-light-secondary bg-brand-ink text-on-brand-ink">
+    <header className="sticky top-0 z-40 border-b border-dark-surface-container-highest bg-brand-ink text-on-brand-ink">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 md:h-20 md:gap-6 md:px-6">
-        <div className="flex items-center gap-8">
+        <div className="flex items-center gap-8 md:gap-10">
           <Link
             to="/"
-            className="flex items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-brand-ink"
+            className="flex items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
           >
             <img
               src="/images/ashvaleela-crest.jpg"
               alt="AshvaLeela"
-              className="h-10 w-auto object-contain mix-blend-screen md:h-12"
+              className="animate-horse-reveal h-10 w-auto object-contain mix-blend-screen md:h-12"
             />
           </Link>
 
@@ -61,7 +67,7 @@ export function AppHeader({
               Discover
             </Link>
             <Link
-              to="/#categories"
+              to="/categories"
               aria-current={isCategories ? "page" : undefined}
               className={isCategories ? NAV_ACTIVE_CLASS : NAV_INACTIVE_CLASS}
             >
@@ -86,37 +92,56 @@ export function AppHeader({
           </nav>
         </div>
 
-        <div className="flex items-center gap-2 md:gap-3">
-          <div className="flex items-center gap-1 rounded-full bg-dark-surface-container px-2.5 py-1.5 text-on-brand-ink md:gap-1.5 md:px-3 md:py-2">
-            <span
-              className="material-symbols-outlined text-body-md text-dark-primary md:text-body-lg"
-              aria-hidden="true"
-            >
-              location_on
-            </span>
-            <select
-              aria-label="Select city"
-              value={selectedCity}
-              onChange={(event) => onCityChange(event.target.value)}
-              className="cursor-pointer rounded-sm border-0 bg-transparent py-0 pr-5 font-label text-label-md text-on-brand-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-on-brand-ink md:pr-6"
-            >
-              {CITIES.map((city) => (
-                <option key={city.value} value={city.value} className="bg-brand-ink text-on-brand-ink">
-                  {city.label}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex min-w-0 items-center gap-2 md:gap-4">
+          {!isProfile && (
+            <div className="flex min-w-0 items-center gap-1 rounded-full border border-dark-surface-container-highest bg-dark-surface-container px-2.5 py-1.5 text-on-brand-ink md:gap-1.5 md:px-3 md:py-1.5">
+              <span
+                className="material-symbols-outlined shrink-0 text-body-md text-gold md:text-body-lg"
+                aria-hidden="true"
+              >
+                location_on
+              </span>
+              <select
+                aria-label="Select city"
+                value={selectedCity}
+                onChange={(event) => onCityChange(event.target.value)}
+                className="max-w-[120px] cursor-pointer truncate rounded-sm border-0 bg-transparent py-0 pr-5 font-label text-label-md text-on-brand-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold sm:max-w-[180px] md:max-w-[215px] md:pr-6"
+              >
+                {cityOptions.map((city) => (
+                  <option key={city.value} value={city.value} className="bg-brand-ink text-on-brand-ink">
+                    {city.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {user ? (
-            <div className="flex items-center gap-2 md:gap-3">
-              <span className="hidden font-label text-label-md text-dark-secondary md:inline">
-                {user.full_name}
-              </span>
+            <div className="flex shrink-0 items-center gap-2 md:gap-3">
+              <Link
+                to="/profile"
+                aria-current={isProfile ? "page" : undefined}
+                aria-label={`Profile for ${user.full_name}`}
+                className={`inline-flex items-center gap-2.5 rounded-full transition-colors duration-state-change hover:text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold lg:rounded-md ${
+                  isProfile ? "" : "lg:border-l lg:border-dark-surface-container-highest lg:pl-3"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold font-label text-label-md text-on-gold ${
+                    isProfile ? "ring-2 ring-gold ring-offset-2 ring-offset-brand-ink" : ""
+                  }`}
+                >
+                  {getUserInitials(user.full_name)}
+                </span>
+                <span className="hidden font-body text-body-md text-on-brand-ink lg:inline">
+                  {user.full_name}
+                </span>
+              </Link>
               <button
                 type="button"
                 onClick={onSignOut}
-                className="inline-flex items-center gap-1.5 rounded-full bg-dark-surface-container px-3 py-1.5 font-label text-label-md text-on-brand-ink transition-colors duration-state-change hover:bg-light-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-brand-ink md:rounded-md md:border md:border-light-secondary md:bg-transparent md:px-4 md:py-2"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-dark-surface-container-highest bg-dark-surface-container px-2.5 py-1.5 font-label text-label-sm text-dark-secondary transition-colors duration-state-change hover:border-gold hover:text-on-brand-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold md:rounded-md md:bg-transparent md:px-3.5 md:py-2 md:text-label-md"
               >
                 Sign Out
               </button>

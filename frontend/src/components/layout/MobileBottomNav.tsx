@@ -12,6 +12,7 @@ const TAB_INACTIVE_CLASS = `${TAB_BASE_CLASS} text-light-on-surface-variant hove
 export function MobileBottomNav({ isAdmin }: MobileBottomNavProps) {
   const { pathname } = useLocation();
   const isDiscover = pathname === "/";
+  const isCategories = pathname.startsWith("/categories");
   const isTickets = pathname.startsWith("/bookings");
   const isAdminRoute = pathname.startsWith("/admin");
 
@@ -34,6 +35,20 @@ export function MobileBottomNav({ isAdmin }: MobileBottomNavProps) {
             explore
           </span>
           <span className="font-label text-label-md">Discover</span>
+        </Link>
+        <Link
+          to="/categories"
+          aria-current={isCategories ? "page" : undefined}
+          className={isCategories ? TAB_ACTIVE_CLASS : TAB_INACTIVE_CLASS}
+        >
+          <span
+            className="material-symbols-outlined text-title-lg"
+            style={isCategories ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            aria-hidden="true"
+          >
+            category
+          </span>
+          <span className="font-label text-label-md">Categories</span>
         </Link>
         <Link
           to="/bookings"

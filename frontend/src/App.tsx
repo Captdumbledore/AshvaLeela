@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { BrowserRouter, Link, Route, Routes, useNavigate } from "react-router-dom";
+import { useCallback, useMemo, useState } from "react";
+import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AdminRoute } from "./auth/AdminRoute";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
@@ -13,16 +13,32 @@ import { AdminEventFormPage } from "./pages/AdminEventFormPage";
 import { AuthPage } from "./pages/AuthPage";
 import { BookingDetailPage } from "./pages/BookingDetailPage";
 import { BookingsPage } from "./pages/BookingsPage";
+import { CategoriesPage } from "./pages/CategoriesPage";
 import { DiscoveryPage } from "./pages/DiscoveryPage";
 import { EventDetailsPage } from "./pages/EventDetailsPage";
+import { ProfilePage } from "./pages/ProfilePage";
+import { buildCityOptions, mergeUniqueCityNames } from "./utils/events";
 
 export function AppRoutes() {
   const { user, logout } = useAuth();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const [selectedCity, setSelectedCity] = useState("all");
+  const [discoveredCities, setDiscoveredCities] = useState<string[]>([]);
   const isAdmin = user?.role === "ADMIN";
+  const isFullBleedDiscover = pathname === "/" && user !== null;
+
+  const availableCities = useMemo(
+    () => buildCityOptions(discoveredCities),
+    [discoveredCities]
+  );
+
+  const handleCitiesDiscovered = useCallback((cities: string[]) => {
+    setDiscoveredCities((prev) => mergeUniqueCityNames(prev, cities));
+  }, []);
 
   function handleSignOut() {
+    setDiscoveredCities([]);
     logout();
     navigate("/login", { replace: true });
   }
@@ -34,16 +50,55 @@ export function AppRoutes() {
         selectedCity={selectedCity}
         onCityChange={setSelectedCity}
         onSignOut={handleSignOut}
+        cities={availableCities}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 lg:px-8">
+      <main
+        className={
+          isFullBleedDiscover
+            ? "w-full flex-1"
+            : "mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 lg:px-8"
+        }
+      >
         <Routes>
           <Route path="/login" element={<AuthPage />} />
           <Route element={<ProtectedRoute />}>
-            <Route path="/" element={<DiscoveryPage selectedCity={selectedCity} />} />
-            <Route path="/events/:id" element={<EventDetailsPage />} />
-            <Route path="/bookings" element={<BookingsPage />} />
-            <Route path="/bookings/:id" element={<BookingDetailPage />} />
+            <Route
+              path="/"
+              element={
+                <DiscoveryPage
+                  key={`${user?.id ?? "anon"}-discover`}
+                  selectedCity={selectedCity}
+                  onCitiesDiscovered={handleCitiesDiscovered}
+                />
+              }
+            />
+            <Route
+              path="/categories"
+              element={
+                <CategoriesPage
+                  key={`${user?.id ?? "anon"}-categories`}
+                  selectedCity={selectedCity}
+                  onCitiesDiscovered={handleCitiesDiscovered}
+                />
+              }
+            />
+            <Route
+              path="/events/:id"
+              element={<EventDetailsPage key={`${user?.id ?? "anon"}-event`} />}
+            />
+            <Route
+              path="/bookings"
+              element={<BookingsPage key={`${user?.id ?? "anon"}-bookings`} />}
+            />
+            <Route
+              path="/bookings/:id"
+              element={<BookingDetailPage key={`${user?.id ?? "anon"}-booking-detail`} />}
+            />
+            <Route
+              path="/profile"
+              element={<ProfilePage key={`${user?.id ?? "anon"}-profile`} />}
+            />
           </Route>
           <Route element={<AdminRoute />}>
             <Route path="/admin" element={<AdminDashboardPage />} />

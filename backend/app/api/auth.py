@@ -1,7 +1,13 @@
 from fastapi import APIRouter, status
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut
+from app.schemas.auth import (
+    LoginRequest,
+    RegisterRequest,
+    TokenResponse,
+    UpdateProfileRequest,
+    UserOut,
+)
 from app.services import auth_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -29,3 +35,14 @@ def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
 def get_me(current_user: CurrentUser) -> UserOut:
     """Return the authenticated user's profile."""
     return UserOut.model_validate(current_user)
+
+
+@router.patch("/me", response_model=UserOut)
+def update_me(
+    payload: UpdateProfileRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> UserOut:
+    """Update the authenticated user's editable profile details."""
+    updated = auth_service.update_user_profile(db, user=current_user, payload=payload)
+    return UserOut.model_validate(updated)

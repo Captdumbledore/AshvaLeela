@@ -7,6 +7,8 @@ export default {
       colors: {
         "brand-ink": "#18181B",
         "on-brand-ink": "#FFFFFF",
+        gold: "#C9A25E",
+        "on-gold": "#18181B",
         success: "#15803D",
         "on-success": "#FFFFFF",
         warning: "#B45309",
@@ -133,10 +135,10 @@ export default {
         "mono-md": ["13px", { lineHeight: "18px", letterSpacing: "0px", fontWeight: "500" }],
       },
       transitionDuration: {
-        "state-change": "120ms",
-        "card-lift": "200ms",
-        "surface-enter": "240ms",
-        "surface-exit": "160ms",
+        "state-change": "150ms",
+        "card-lift": "180ms",
+        "surface-enter": "200ms",
+        "surface-exit": "150ms",
       },
       transitionDelay: {
         "state-change": "0ms",

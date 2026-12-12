@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.booking import Booking
 from app.models.booking_item import BookingItem
-from app.models.enums import BookingStatus
+from app.models.enums import BookingStatus, EventStatus
 from app.models.event import Event
 
 
@@ -59,6 +59,24 @@ def get_by_idempotency_key(
     return db.execute(stmt).scalar_one_or_none()
 
 
+def list_confirmed_bookings_for_event(
+    db: Session,
+    event_id: uuid.UUID,
+    *,
+    lock: bool = False,
+) -> list[Booking]:
+    """Return CONFIRMED bookings for an event, optionally locked in ID order."""
+    stmt = (
+        select(Booking)
+        .options(selectinload(Booking.items))
+        .where(Booking.event_id == event_id, Booking.status == BookingStatus.CONFIRMED)
+        .order_by(Booking.id)
+    )
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return list(db.execute(stmt).scalars().all())
+
+
 def list_user_bookings(
     db: Session,
     *,
@@ -72,6 +90,7 @@ def list_user_bookings(
     elif filter_mode == "upcoming":
         stmt = stmt.join(Event, Event.id == Booking.event_id).where(
             Booking.status == BookingStatus.CONFIRMED,
+            Event.status != EventStatus.CANCELLED,
             Event.event_date >= datetime.now(UTC),
         )
     stmt = stmt.order_by(Booking.created_at.desc())

@@ -232,3 +232,163 @@ def test_require_admin_enforces_db_role_and_session_lifecycle(db_session: Sessio
         )
         assert admin_resp.status_code == 200
         assert admin_resp.json() == {"admin_email": "admin@ashvaleela.in"}
+
+
+def test_patch_me_updates_full_name_for_customer_and_admin_preserving_email_and_role(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    reg = _register_user(
+        client,
+        full_name="Ananya Sharma",
+        email="ananya.edit@ashvaleela.in",
+        phone="+919820144120",
+    ).json()
+    cust_token = reg["access_token"]
+    cust_id = uuid.UUID(reg["user"]["id"])
+
+    # Update name only (omitting phone preserves existing phone)
+    resp = client.patch(
+        "/api/auth/me",
+        json={"full_name": "  Ananya   Kulkarni  "},
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["full_name"] == "Ananya   Kulkarni"
+    assert body["phone"] == "+919820144120"
+    assert body["email"] == "ananya.edit@ashvaleela.in"
+    assert body["role"] == "CUSTOMER"
+    assert "password_hash" not in body
+
+    # Update mobile number and strip whitespace
+    phone_resp = client.patch(
+        "/api/auth/me",
+        json={"full_name": "Ananya Kulkarni", "phone": "  +91 98201 99887  "},
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert phone_resp.status_code == 200
+    assert phone_resp.json()["phone"] == "+91 98201 99887"
+
+    # Clearing phone via blank string normalizes to None
+    clear_resp = client.patch(
+        "/api/auth/me",
+        json={"full_name": "Ananya Kulkarni", "phone": "   "},
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.json()["phone"] is None
+
+    # Restore phone cleanly
+    set_again = client.patch(
+        "/api/auth/me",
+        json={"full_name": "Ananya Kulkarni", "phone": "+91 98201 44120"},
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert set_again.status_code == 200
+
+    me_resp = client.get("/api/auth/me", headers={"Authorization": f"Bearer {cust_token}"})
+    assert me_resp.status_code == 200
+    assert me_resp.json()["full_name"] == "Ananya Kulkarni"
+    assert me_resp.json()["phone"] == "+91 98201 44120"
+
+    db_session.expire_all()
+    db_customer = db_session.get(User, cust_id)
+    assert db_customer is not None
+    assert db_customer.full_name == "Ananya Kulkarni"
+    assert db_customer.phone == "+91 98201 44120"
+    assert db_customer.email == "ananya.edit@ashvaleela.in"
+    assert db_customer.role == UserRole.CUSTOMER
+
+    admin = User(
+        full_name="Organizer Lead",
+        email="organizer.edit@ashvaleela.in",
+        password_hash=hash_password("AdminPass123"),
+        role=UserRole.ADMIN,
+    )
+    db_session.add(admin)
+    db_session.commit()
+
+    admin_token = create_access_token(subject=str(admin.id), role="ADMIN")
+    admin_resp = client.patch(
+        "/api/auth/me",
+        json={"full_name": "Chief Curator"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert admin_resp.status_code == 200
+    assert admin_resp.json()["full_name"] == "Chief Curator"
+    assert admin_resp.json()["role"] == "ADMIN"
+
+    db_session.expire_all()
+    db_admin = db_session.get(User, admin.id)
+    assert db_admin is not None
+    assert db_admin.full_name == "Chief Curator"
+    assert db_admin.role == UserRole.ADMIN
+
+
+def test_patch_me_rejects_invalid_name_forbidden_fields_and_unauthenticated_requests(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    assert client.patch("/api/auth/me", json={"full_name": "No Auth"}).status_code == 401
+
+    reg = _register_user(client, full_name="Original User", email="immutable@ashvaleela.in").json()
+    token = reg["access_token"]
+    user_id = uuid.UUID(reg["user"]["id"])
+
+    expired = create_access_token(
+        subject=str(user_id),
+        role="CUSTOMER",
+        expires_delta=timedelta(minutes=-5),
+    )
+    assert (
+        client.patch(
+            "/api/auth/me",
+            json={"full_name": "Expired User"},
+            headers={"Authorization": f"Bearer {expired}"},
+        ).status_code
+        == 401
+    )
+
+    for bad_name in ["", "   ", "A", " X "]:
+        bad_resp = client.patch(
+            "/api/auth/me",
+            json={"full_name": bad_name},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert bad_resp.status_code == 422
+
+    too_long_resp = client.patch(
+        "/api/auth/me",
+        json={"full_name": "A" * 121},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert too_long_resp.status_code == 422
+
+    too_long_phone_resp = client.patch(
+        "/api/auth/me",
+        json={"full_name": "Original User", "phone": "9" * 33},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert too_long_phone_resp.status_code == 422
+
+    for forbidden_payload in [
+        {"full_name": "Escalated User", "role": "ADMIN"},
+        {"full_name": "Changed Email", "email": "hacked@ashvaleela.in"},
+        {"full_name": "Changed Id", "id": str(uuid.uuid4())},
+        {"full_name": "Changed Hash", "password_hash": "fakehash"},
+        {"full_name": "Changed Created", "created_at": "2020-01-01T00:00:00Z"},
+    ]:
+        forbidden_resp = client.patch(
+            "/api/auth/me",
+            json=forbidden_payload,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert forbidden_resp.status_code == 422
+
+    db_session.expire_all()
+    db_user = db_session.get(User, user_id)
+    assert db_user is not None
+    assert db_user.full_name == "Original User"
+    assert db_user.email == "immutable@ashvaleela.in"
+    assert db_user.role == UserRole.CUSTOMER

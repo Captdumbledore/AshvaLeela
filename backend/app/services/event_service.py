@@ -6,12 +6,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
-from app.models.enums import EventCategory, EventStatus, SeatStatus, UserRole
+from app.models.booking import Booking
+from app.models.enums import BookingStatus, EventCategory, EventStatus, SeatStatus, UserRole
 from app.models.event import Event
 from app.models.seat import Seat
 from app.models.ticket_tier import TicketTier
 from app.models.user import User
-from app.repositories import event_repo, seat_repo
+from app.repositories import booking_repo, event_repo, seat_repo
 from app.schemas.event import (
     AddSeatsRequest,
     CreateEventRequest,
@@ -260,6 +261,82 @@ def create_event(db: Session, payload: CreateEventRequest) -> EventDetailOut:
     return to_event_detail(event)
 
 
+def _validate_event_ready_for_publish(event: Event, tiers: list[TicketTier]) -> None:
+    """Verify required metadata, future date, and valid tiers before publishing."""
+    if (
+        len(event.title.strip()) < 5
+        or not event.description.strip()
+        or not event.venue_name.strip()
+        or not event.city.strip()
+        or not event.event_code.strip()
+    ):
+        raise BadRequestError(
+            "Event is missing required details needed before publishing.",
+            code="INVALID_EVENT_FOR_PUBLISH",
+        )
+    if event.event_date.astimezone(UTC) <= datetime.now(UTC):
+        raise BadRequestError(
+            "Cannot publish a draft event whose event date is in the past.",
+            code="INVALID_EVENT_FOR_PUBLISH",
+        )
+    if (
+        not tiers
+        or any(t.total_capacity <= 0 or t.price_paise < 0 for t in tiers)
+        or sum(t.total_capacity for t in tiers) <= 0
+    ):
+        raise BadRequestError(
+            "Event must have at least one valid ticket tier with capacity before publishing.",
+            code="INVALID_EVENT_FOR_PUBLISH",
+        )
+
+
+def _cancel_confirmed_event_bookings_locked(
+    db: Session,
+    *,
+    event: Event,
+    bookings: list[Booking],
+    tiers: list[TicketTier],
+) -> None:
+    """Atomically cancel active bookings and restore inventory when an event is cancelled."""
+    if not bookings:
+        return
+
+    seat_ids = sorted(
+        {
+            item.seat_id
+            for booking in bookings
+            for item in booking.items
+            if item.is_active and item.seat_id is not None
+        }
+    )
+    seats = seat_repo.list_seats_for_event(db, event.id, lock_ids=seat_ids)
+    tier_by_id = {tier.id: tier for tier in tiers}
+    seat_by_id = {seat.id: seat for seat in seats}
+    cancelled_at = datetime.now(UTC)
+
+    for booking in bookings:
+        if booking.status != BookingStatus.CONFIRMED:
+            continue
+        booking.status = BookingStatus.CANCELLED
+        booking.refund_amount_paise = booking.total_amount_paise
+        booking.cancel_reason = "Event cancelled by organizer"
+        booking.cancelled_at = cancelled_at
+
+        for item in booking.items:
+            if not item.is_active:
+                continue
+            item.is_active = False
+            tier = tier_by_id.get(item.tier_id)
+            if tier is not None:
+                tier.available_seats = min(
+                    tier.total_capacity, tier.available_seats + item.quantity
+                )
+            if item.seat_id is not None:
+                seat = seat_by_id.get(item.seat_id)
+                if seat is not None:
+                    seat.status = SeatStatus.AVAILABLE
+
+
 def update_event(
     db: Session,
     event_id: uuid.UUID,
@@ -270,6 +347,18 @@ def update_event(
         event = event_repo.get_event_by_id(db, event_id, lock=True)
         if event is None:
             raise NotFoundError("Event not found.", code="EVENT_NOT_FOUND")
+
+        previous_status = event.status
+        is_cancelling_event = (
+            previous_status != EventStatus.CANCELLED and payload.status == EventStatus.CANCELLED
+        )
+
+        # Preserve global lock order: Event -> Booking -> TicketTier -> Seat.
+        confirmed_bookings: list[Booking] = []
+        if is_cancelling_event:
+            confirmed_bookings = booking_repo.list_confirmed_bookings_for_event(
+                db, event.id, lock=True
+            )
 
         tiers = event_repo.list_tiers_for_event(db, event.id, lock=True)
 
@@ -285,6 +374,17 @@ def update_event(
         update_data = payload.model_dump(exclude_unset=True, exclude={"event_code"})
         for field_name, value in update_data.items():
             setattr(event, field_name, value)
+
+        if previous_status != EventStatus.ON_SALE and payload.status == EventStatus.ON_SALE:
+            _validate_event_ready_for_publish(event, tiers)
+
+        if is_cancelling_event and confirmed_bookings:
+            _cancel_confirmed_event_bookings_locked(
+                db,
+                event=event,
+                bookings=confirmed_bookings,
+                tiers=tiers,
+            )
 
         tiers = sync_event_status_locked(db, event, locked_tiers=tiers)
         db.commit()

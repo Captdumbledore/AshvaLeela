@@ -18,11 +18,12 @@ function makeJwtWithRole(role: string): string {
 }
 
 function AuthHarness() {
-  const { user, isLoading, sessionExpired, login, register, logout } = useAuth();
+  const { user, isLoading, sessionExpired, login, register, logout, updateProfile } = useAuth();
   return (
     <div>
       <span data-testid="loading">{String(isLoading)}</span>
       <span data-testid="expired">{String(sessionExpired)}</span>
+      <span data-testid="user-name">{user?.full_name ?? "none"}</span>
       <span data-testid="user-email">{user?.email ?? "none"}</span>
       <span data-testid="user-role">{user?.role ?? "none"}</span>
       <button
@@ -42,6 +43,12 @@ function AuthHarness() {
         }
       >
         Do Register
+      </button>
+      <button
+        type="button"
+        onClick={() => void updateProfile({ full_name: "Ananya Kulkarni" })}
+      >
+        Do Update Profile
       </button>
       <button type="button" onClick={logout}>
         Do Logout
@@ -153,5 +160,41 @@ describe("AuthContext", () => {
     await user.click(screen.getByRole("button", { name: "Do Logout" }));
     expect(screen.getByTestId("user-email")).toHaveTextContent("none");
     expect(getStoredToken()).toBeNull();
+  });
+
+  it("updates authenticated user state via updateProfile", async () => {
+    const user = userEvent.setup();
+    setStoredToken("valid-jwt");
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: "u1",
+          full_name: "Ananya Sharma",
+          email: "ananya@example.com",
+          phone: null,
+          role: "CUSTOMER",
+          created_at: "2025-03-14T10:00:00Z",
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: "u1",
+          full_name: "Ananya Kulkarni",
+          email: "ananya@example.com",
+          phone: null,
+          role: "CUSTOMER",
+          created_at: "2025-03-14T10:00:00Z",
+        }),
+      );
+
+    render(
+      <AuthProvider>
+        <AuthHarness />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("user-name")).toHaveTextContent("Ananya Sharma"));
+    await user.click(screen.getByRole("button", { name: "Do Update Profile" }));
+    await waitFor(() => expect(screen.getByTestId("user-name")).toHaveTextContent("Ananya Kulkarni"));
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -374,5 +374,391 @@ describe("Event details, seat selection, and booking flow", () => {
       expect(screen.queryByText("Symphony Under Amber Lights")).not.toBeInTheDocument(),
     );
     expect(screen.getByText("Fresh Target Event")).toBeInTheDocument();
+  });
+
+  it("renders Stitch Assigned Seating stage, 4-state legend, row-grouped seat map, and submits selected seat_ids", async () => {
+    const user = userEvent.setup();
+    const assignedOnlyEvent = {
+      ...EVENT_DETAIL,
+      id: "evt-assigned",
+      event_code: "AL-2027-0111",
+      title: "Royal Philharmonic Gala",
+      total_capacity: 6,
+      total_available_seats: 3,
+      tiers: [
+        {
+          id: "tier-orch",
+          event_id: "evt-assigned",
+          name: "VIP Orchestra",
+          description: "Acoustic proscenium rows",
+          price_paise: 450000,
+          currency: "INR",
+          is_assigned_seating: true,
+          total_capacity: 4,
+          available_seats: 2,
+        },
+        {
+          id: "tier-dress",
+          event_id: "evt-assigned",
+          name: "Premium Dress Circle",
+          description: "Elevated sightlines",
+          price_paise: 280000,
+          currency: "INR",
+          is_assigned_seating: true,
+          total_capacity: 2,
+          available_seats: 1,
+        },
+      ],
+    };
+
+    const assignedSeatMap = {
+      event_id: "evt-assigned",
+      event_code: "AL-2027-0111",
+      title: "Royal Philharmonic Gala",
+      status: "ON_SALE",
+      currency: "INR",
+      tiers: assignedOnlyEvent.tiers,
+      seats: [
+        {
+          id: "s-a1",
+          event_id: "evt-assigned",
+          tier_id: "tier-orch",
+          tier_name: "VIP Orchestra",
+          price_paise: 450000,
+          currency: "INR",
+          row_label: "A",
+          seat_number: 1,
+          seat_code: "A1",
+          status: "AVAILABLE",
+        },
+        {
+          id: "s-a2",
+          event_id: "evt-assigned",
+          tier_id: "tier-orch",
+          tier_name: "VIP Orchestra",
+          price_paise: 450000,
+          currency: "INR",
+          row_label: "A",
+          seat_number: 2,
+          seat_code: "A2",
+          status: "BOOKED",
+        },
+        {
+          id: "s-b1",
+          event_id: "evt-assigned",
+          tier_id: "tier-orch",
+          tier_name: "VIP Orchestra",
+          price_paise: 450000,
+          currency: "INR",
+          row_label: "B",
+          seat_number: 1,
+          seat_code: "B1",
+          status: "AVAILABLE",
+        },
+        {
+          id: "s-b2",
+          event_id: "evt-assigned",
+          tier_id: "tier-orch",
+          tier_name: "VIP Orchestra",
+          price_paise: 450000,
+          currency: "INR",
+          row_label: "B",
+          seat_number: 2,
+          seat_code: "B2",
+          status: "HELD",
+        },
+        {
+          id: "s-c1",
+          event_id: "evt-assigned",
+          tier_id: "tier-dress",
+          tier_name: "Premium Dress Circle",
+          price_paise: 280000,
+          currency: "INR",
+          row_label: "C",
+          seat_number: 1,
+          seat_code: "C1",
+          status: "AVAILABLE",
+        },
+        {
+          id: "s-c2",
+          event_id: "evt-assigned",
+          tier_id: "tier-dress",
+          tier_name: "Premium Dress Circle",
+          price_paise: 280000,
+          currency: "INR",
+          row_label: "C",
+          seat_number: 2,
+          seat_code: "C2",
+          status: "BOOKED",
+        },
+      ],
+    };
+
+    const assignedBookingResp = {
+      id: "bkg-assigned",
+      booking_ref: "AL-BKG-7777",
+      user_id: "cust-1",
+      event_id: "evt-assigned",
+      status: "CONFIRMED",
+      total_amount_paise: 730000,
+      refund_amount_paise: null,
+      currency: "INR",
+      qr_token: "QR-AL-7777",
+      cancel_reason: null,
+      cancelled_at: null,
+      created_at: "2026-12-12T00:10:00Z",
+      event: {
+        id: "evt-assigned",
+        event_code: "AL-2027-0111",
+        title: "Royal Philharmonic Gala",
+        category: "LIVE_MUSIC",
+        venue_name: "NCPA Grand Theatre",
+        city: "Mumbai",
+        event_date: "2027-12-18T19:30:00+05:30",
+        doors_open_time: "18:45:00",
+        gate_info: "Gate B",
+        image_url: null,
+        status: "ON_SALE",
+      },
+      items: [
+        {
+          id: "bi-1",
+          tier_id: "tier-orch",
+          tier_name: "VIP Orchestra",
+          seat_id: "s-a1",
+          seat_code: "A1",
+          quantity: 1,
+          unit_price_paise: 450000,
+          currency: "INR",
+          is_active: true,
+        },
+        {
+          id: "bi-2",
+          tier_id: "tier-dress",
+          tier_name: "Premium Dress Circle",
+          seat_id: "s-c1",
+          seat_code: "C1",
+          quantity: 1,
+          unit_price_paise: 280000,
+          currency: "INR",
+          is_active: true,
+        },
+      ],
+    };
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/auth/me")) {
+        return jsonResponse(CUSTOMER_USER);
+      }
+      if (url.includes("/api/events/evt-assigned/seats")) {
+        return jsonResponse(assignedSeatMap);
+      }
+      if (url.includes("/api/events/evt-assigned/book")) {
+        return jsonResponse(assignedBookingResp, 201);
+      }
+      if (url.includes("/api/bookings/bkg-assigned")) {
+        return jsonResponse(assignedBookingResp);
+      }
+      return jsonResponse(assignedOnlyEvent);
+    });
+
+    renderEventPage("evt-assigned");
+
+    expect(await screen.findByText("Royal Philharmonic Gala")).toBeInTheDocument();
+    expect(screen.getByText("Assigned Seating")).toBeInTheDocument();
+    expect(screen.getByText(/Stage · Front of House/i)).toBeInTheDocument();
+    const legend = screen.getByLabelText("Seat status legend");
+    expect(within(legend).getByText("Available")).toBeInTheDocument();
+    expect(within(legend).getByText("Selected")).toBeInTheDocument();
+    expect(within(legend).getByText("Booked")).toBeInTheDocument();
+    expect(within(legend).getByText("Unavailable")).toBeInTheDocument();
+
+    expect(screen.getByText("Rows A – B")).toBeInTheDocument();
+    expect(screen.getByText("Row C")).toBeInTheDocument();
+
+    const bookedSeat = screen.getByRole("button", { name: /Seat A2/i });
+    const heldSeat = screen.getByRole("button", { name: /Seat B2/i });
+    expect(bookedSeat).toBeDisabled();
+    expect(heldSeat).toBeDisabled();
+
+    const seatA1 = screen.getByRole("button", { name: /Seat A1/i });
+    const seatC1 = screen.getByRole("button", { name: /Seat C1/i });
+    await user.click(seatA1);
+    await user.click(seatC1);
+
+    expect(seatA1).toHaveAttribute("aria-pressed", "true");
+    expect(seatA1.className).toContain("bg-gold");
+    expect(screen.getByText("2 seats")).toBeInTheDocument();
+    expect(screen.getByTestId("booking-total")).toHaveTextContent("₹7,300");
+
+    await user.click(screen.getByRole("button", { name: /Confirm Booking/i }));
+    await waitFor(() => expect(screen.getByText(/REF #AL-BKG-7777/)).toBeInTheDocument());
+
+    const bookCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/book"));
+    expect(bookCall).toBeDefined();
+    const submitted = JSON.parse(String(bookCall?.[1]?.body));
+    expect(submitted.seat_ids).toEqual(["s-a1", "s-c1"]);
+    expect(submitted.tier_items).toEqual([]);
+  });
+
+  it("renders Stitch General Admission tier steppers without stage map, clamps to available inventory, and submits tier_items", async () => {
+    const user = userEvent.setup();
+    const gaOnlyEvent = {
+      ...EVENT_DETAIL,
+      id: "evt-ga",
+      event_code: "AL-2027-0222",
+      title: "Sundown Indie Soundstage",
+      total_capacity: 112,
+      total_available_seats: 12,
+      tiers: [
+        {
+          id: "tier-pit",
+          event_id: "evt-ga",
+          name: "Premium Fan Pit",
+          description: "Elevated standing zone.",
+          price_paise: 280000,
+          currency: "INR",
+          is_assigned_seating: false,
+          total_capacity: 12,
+          available_seats: 10,
+        },
+        {
+          id: "tier-lawn",
+          event_id: "evt-ga",
+          name: "General Lawn",
+          description: "Open-lawn soundstage entry.",
+          price_paise: 120000,
+          currency: "INR",
+          is_assigned_seating: false,
+          total_capacity: 100,
+          available_seats: 2,
+        },
+        {
+          id: "tier-soldout",
+          event_id: "evt-ga",
+          name: "Early Bird",
+          description: "Sold out tier",
+          price_paise: 80000,
+          currency: "INR",
+          is_assigned_seating: false,
+          total_capacity: 20,
+          available_seats: 0,
+        },
+      ],
+    };
+
+    const gaBookingResp = {
+      id: "bkg-ga",
+      booking_ref: "AL-BKG-8888",
+      user_id: "cust-1",
+      event_id: "evt-ga",
+      status: "CONFIRMED",
+      total_amount_paise: 2640000,
+      refund_amount_paise: null,
+      currency: "INR",
+      qr_token: "QR-AL-8888",
+      cancel_reason: null,
+      cancelled_at: null,
+      created_at: "2026-12-12T00:10:00Z",
+      event: {
+        id: "evt-ga",
+        event_code: "AL-2027-0222",
+        title: "Sundown Indie Soundstage",
+        category: "LIVE_MUSIC",
+        venue_name: "NCPA Grand Theatre",
+        city: "Mumbai",
+        event_date: "2027-12-18T19:30:00+05:30",
+        doors_open_time: "18:45:00",
+        gate_info: "Gate B",
+        image_url: null,
+        status: "ON_SALE",
+      },
+      items: [
+        {
+          id: "bi-pit",
+          tier_id: "tier-pit",
+          tier_name: "Premium Fan Pit",
+          seat_id: null,
+          seat_code: null,
+          quantity: 9,
+          unit_price_paise: 280000,
+          currency: "INR",
+          is_active: true,
+        },
+        {
+          id: "bi-lawn",
+          tier_id: "tier-lawn",
+          tier_name: "General Lawn",
+          seat_id: null,
+          seat_code: null,
+          quantity: 1,
+          unit_price_paise: 120000,
+          currency: "INR",
+          is_active: true,
+        },
+      ],
+    };
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/auth/me")) {
+        return jsonResponse(CUSTOMER_USER);
+      }
+      if (url.includes("/api/events/evt-ga/seats")) {
+        return jsonResponse({
+          event_id: "evt-ga",
+          event_code: "AL-2027-0222",
+          title: "Sundown Indie Soundstage",
+          status: "ON_SALE",
+          currency: "INR",
+          tiers: gaOnlyEvent.tiers,
+          seats: [],
+        });
+      }
+      if (url.includes("/api/events/evt-ga/book")) {
+        return jsonResponse(gaBookingResp, 201);
+      }
+      if (url.includes("/api/bookings/bkg-ga")) {
+        return jsonResponse(gaBookingResp);
+      }
+      return jsonResponse(gaOnlyEvent);
+    });
+
+    renderEventPage("evt-ga");
+
+    expect(await screen.findByText("Sundown Indie Soundstage")).toBeInTheDocument();
+    expect(screen.getByText("General Admission")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Seat status legend")).not.toBeInTheDocument();
+    expect(screen.getByText("10 remaining")).toBeInTheDocument();
+    expect(screen.getByText("2 remaining")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Increase Early Bird/i })).toBeDisabled();
+
+    // Must allow incrementing past 8 up to real backend availability (10)
+    const incPit = screen.getByRole("button", { name: /Increase Premium Fan Pit/i });
+    for (let i = 0; i < 9; i += 1) {
+      await user.click(incPit);
+    }
+    expect(screen.getByText("9 tickets")).toBeInTheDocument();
+    expect(incPit).not.toBeDisabled();
+
+    const incLawn = screen.getByRole("button", { name: /Increase General Lawn/i });
+    await user.click(incLawn);
+    expect(screen.getByText("10 tickets")).toBeInTheDocument();
+    expect(screen.getByTestId("booking-total")).toHaveTextContent("₹26,400");
+
+    // Highlight active card with gold border
+    expect(incLawn.closest("article")?.className).toContain("border-gold");
+
+    await user.click(screen.getByRole("button", { name: /Confirm Booking/i }));
+    await waitFor(() => expect(screen.getByText(/REF #AL-BKG-8888/)).toBeInTheDocument());
+
+    const bookCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/book"));
+    const submitted = JSON.parse(String(bookCall?.[1]?.body));
+    expect(submitted.seat_ids).toEqual([]);
+    expect(submitted.tier_items).toEqual([
+      { tier_id: "tier-lawn", quantity: 1 },
+      { tier_id: "tier-pit", quantity: 9 },
+    ]);
   });
 });

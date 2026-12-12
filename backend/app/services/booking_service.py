@@ -16,7 +16,7 @@ from app.core.exceptions import (
 )
 from app.models.booking import Booking
 from app.models.booking_item import BookingItem
-from app.models.enums import BookingStatus, EventStatus, SeatStatus, UserRole
+from app.models.enums import BookingStatus, EventStatus, SeatStatus
 from app.models.seat import Seat
 from app.models.ticket_tier import TicketTier
 from app.models.user import User
@@ -312,11 +312,11 @@ def get_booking_detail(
     booking_id: uuid.UUID,
     user: User,
 ) -> BookingDetailOut:
-    """Return booking details to the owner or an administrator."""
+    """Return booking details strictly to the authenticated booking owner."""
     booking = booking_repo.get_booking_by_id(db, booking_id, load_relations=True)
     if booking is None:
         raise NotFoundError("Booking not found.", code="BOOKING_NOT_FOUND")
-    if booking.user_id != user.id and user.role != UserRole.ADMIN:
+    if booking.user_id != user.id:
         raise ForbiddenError("You do not have access to this booking.", code="FORBIDDEN")
     return to_booking_detail(booking)
 
@@ -362,8 +362,8 @@ def cancel_booking(
         )
         seats = seat_repo.list_seats_for_event(db, event.id, lock_ids=seat_ids)
 
-        # 6. Revalidate ownership, status, and event start time after acquiring all locks
-        if booking.user_id != user.id and user.role != UserRole.ADMIN:
+        # 6. Revalidate strict ownership, status, and event start time after acquiring all locks
+        if booking.user_id != user.id:
             raise ForbiddenError(
                 "You do not have permission to cancel this booking.", code="FORBIDDEN"
             )

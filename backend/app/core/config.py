@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
+    UPLOAD_DIR: str = "uploads"
+
 
 @lru_cache
 def get_settings() -> Settings:

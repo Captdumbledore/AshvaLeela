@@ -26,9 +26,12 @@ build/
 .vite/
 *.tsbuildinfo
 
-# Local PostgreSQL data / logs
+# Local PostgreSQL data / logs / uploads / raw screenshot folder
 pgdata/
 *.log
+uploads/
+backend/uploads/
+AshvaLeela Screenshots/
 
 # OS / IDE
 .DS_Store

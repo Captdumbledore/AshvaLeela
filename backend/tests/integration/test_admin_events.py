@@ -10,6 +10,7 @@ from app.models import (
     EventCategory,
     EventStatus,
     Seat,
+    SeatStatus,
     TicketTier,
     User,
     UserRole,
@@ -855,3 +856,106 @@ def test_admin_dashboard_excludes_cancelled_old_bookings_and_inactive_events(
     assert dash["total_seats_remaining"] == 92
     assert dash["avg_occupancy_pct"] == 8.0
     assert len(dash["events"]) == 3
+
+
+def test_cancelling_event_cascades_to_confirmed_bookings_and_restores_inventory(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _, admin_headers = _create_user(
+        db_session, email="cancel.cascade.admin@ashvaleela.in", role=UserRole.ADMIN
+    )
+    _, buyer_headers = _create_user(
+        db_session, email="cancel.cascade.buyer@ashvaleela.in", role=UserRole.CUSTOMER
+    )
+
+    payload = {
+        "title": "Cascade Cancel Symphony",
+        "description": "Assigned and GA concert for event cancellation cascade.",
+        "category": "LIVE_MUSIC",
+        "status": "ON_SALE",
+        "venue_name": "NCPA Grand Theatre",
+        "city": "Mumbai",
+        "event_date": (datetime.now(UTC) + timedelta(days=12)).isoformat(),
+        "tiers": [
+            {
+                "name": "VIP Orchestra",
+                "price_paise": 250000,
+                "is_assigned_seating": True,
+                "total_capacity": 2,
+                "rows": [{"row_label": "A", "seat_count": 2}],
+            },
+            {
+                "name": "General Admission",
+                "price_paise": 100000,
+                "is_assigned_seating": False,
+                "total_capacity": 10,
+            },
+        ],
+    }
+    created_resp = client.post("/api/events", json=payload, headers=admin_headers)
+    assert created_resp.status_code == 201
+    created = created_resp.json()
+    event_id = created["id"]
+    assigned_tier = next(t for t in created["tiers"] if t["is_assigned_seating"])
+    ga_tier = next(t for t in created["tiers"] if not t["is_assigned_seating"])
+
+    seat_map = client.get(f"/api/events/{event_id}/seats", headers=buyer_headers).json()
+    seat_a1 = next(s for s in seat_map["seats"] if s["seat_code"] == "A1")
+
+    booking_resp = client.post(
+        f"/api/events/{event_id}/book",
+        json={
+            "seat_ids": [seat_a1["id"]],
+            "tier_items": [{"tier_id": ga_tier["id"], "quantity": 2}],
+        },
+        headers=buyer_headers,
+    )
+    assert booking_resp.status_code == 201
+    booking = booking_resp.json()
+    assert booking["status"] == "CONFIRMED"
+    assert booking["total_amount_paise"] == 450000
+
+    # Admin cancels the event
+    cancel_ev_resp = client.put(
+        f"/api/events/{event_id}",
+        json={"status": "CANCELLED"},
+        headers=admin_headers,
+    )
+    assert cancel_ev_resp.status_code == 200
+    assert cancel_ev_resp.json()["status"] == "CANCELLED"
+
+    # Confirmed booking is automatically cancelled with refund recorded and inventory restored.
+    db_session.expire_all()
+    refetched_booking = client.get(f"/api/bookings/{booking['id']}", headers=buyer_headers).json()
+    assert refetched_booking["status"] == "CANCELLED"
+    assert refetched_booking["refund_amount_paise"] == 450000
+    assert refetched_booking["cancel_reason"] == "Event cancelled by organizer"
+    assert refetched_booking["cancelled_at"] is not None
+    assert all(not item["is_active"] for item in refetched_booking["items"])
+
+    # Upcoming bookings exclude it; full history and cancelled tab include it cleanly
+    upcoming = client.get("/api/bookings/me?filter=upcoming", headers=buyer_headers).json()
+    assert upcoming["items"] == []
+    cancelled_list = client.get("/api/bookings/me?filter=cancelled", headers=buyer_headers).json()
+    assert [b["id"] for b in cancelled_list["items"]] == [booking["id"]]
+
+    # Seats & tier inventory restored and preserved historically on delete
+    seat_row = db_session.execute(select(Seat).where(Seat.id == seat_a1["id"])).scalar_one()
+    assert seat_row.status == SeatStatus.AVAILABLE
+    refetched_event = client.get(f"/api/events/{event_id}", headers=admin_headers).json()
+    assert (
+        next(t for t in refetched_event["tiers"] if t["id"] == assigned_tier["id"])[
+            "available_seats"
+        ]
+        == 2
+    )
+    assert (
+        next(t for t in refetched_event["tiers"] if t["id"] == ga_tier["id"])["available_seats"]
+        == 10
+    )
+
+    # Duplicate manual cancel by user cannot double-restore
+    dup = client.post(f"/api/bookings/{booking['id']}/cancel", headers=buyer_headers)
+    assert dup.status_code == 409
+    assert dup.json()["code"] == "ALREADY_CANCELLED"

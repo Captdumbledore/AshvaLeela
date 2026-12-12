@@ -6,7 +6,7 @@ from app.core.security import create_access_token, hash_password, verify_passwor
 from app.models.enums import UserRole
 from app.models.user import User
 from app.repositories import user_repo
-from app.schemas.auth import LoginRequest, RegisterRequest
+from app.schemas.auth import LoginRequest, RegisterRequest, UpdateProfileRequest
 
 # Precomputed dummy Argon2 hash used when login email does not exist to equalize timing.
 _DUMMY_HASH = hash_password("ashvaleela-timing-dummy-secret")
@@ -100,3 +100,22 @@ def provision_admin(
         role=UserRole.ADMIN,
         phone=phone,
     )
+
+
+def update_user_profile(
+    db: Session,
+    *,
+    user: User,
+    payload: UpdateProfileRequest,
+) -> User:
+    """Update mutable profile attributes for the authenticated user atomically."""
+    user.full_name = payload.full_name
+    if "phone" in payload.model_fields_set:
+        user.phone = payload.phone
+    try:
+        db.commit()
+        db.refresh(user)
+    except Exception:
+        db.rollback()
+        raise
+    return user

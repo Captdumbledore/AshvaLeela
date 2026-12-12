@@ -7,6 +7,22 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.models.enums import EventCategory, EventStatus, SeatStatus
 
 
+def _normalize_safe_image_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    lowered = cleaned.lower()
+    if "\\" in cleaned or ".." in cleaned.split("/"):
+        raise ValueError("Invalid image path.")
+    if not (
+        cleaned.startswith("/") or lowered.startswith("https://") or lowered.startswith("http://")
+    ):
+        raise ValueError("image_url must be a safe application path or HTTP(S) URL.")
+    return cleaned
+
+
 class SeatRowInput(BaseModel):
     """Seat-row definition used when provisioning assigned-seating tiers."""
 
@@ -92,6 +108,11 @@ class CreateEventRequest(BaseModel):
             raise ValueError("Field cannot be blank.")
         return cleaned
 
+    @field_validator("image_url")
+    @classmethod
+    def _validate_image_url(cls, value: str | None) -> str | None:
+        return _normalize_safe_image_url(value)
+
     @field_validator("event_date")
     @classmethod
     def _validate_future_event_date(cls, value: datetime) -> datetime:
@@ -137,6 +158,11 @@ class UpdateEventRequest(BaseModel):
         if not cleaned:
             raise ValueError("Field cannot be blank.")
         return cleaned
+
+    @field_validator("image_url")
+    @classmethod
+    def _validate_image_url(cls, value: str | None) -> str | None:
+        return _normalize_safe_image_url(value)
 
     @field_validator("event_date")
     @classmethod

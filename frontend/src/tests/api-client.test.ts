@@ -175,4 +175,113 @@ describe("API client", () => {
       ]);
     }
   });
+
+  it("uploads event image via FormData with Bearer token, progress callbacks, and 401/413 error handling", async () => {
+    const OriginalXhr = globalThis.XMLHttpRequest;
+    const progressEvents: number[] = [];
+    let capturedHeaders: Record<string, string> = {};
+    let capturedMethod = "";
+    let capturedUrl = "";
+    let capturedBody: FormData | undefined;
+    let mockStatus = 201;
+    let mockResponseText = JSON.stringify({
+      image_url: "/uploads/events/test-abc.png",
+      filename: "test-abc.png",
+      content_type: "image/png",
+      size_bytes: 500,
+    });
+
+    class MockXHR {
+      upload: { onprogress?: (ev: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      status = 200;
+      statusText = "";
+      responseText = "";
+
+      open(method: string, url: string) {
+        capturedMethod = method;
+        capturedUrl = url;
+      }
+
+      setRequestHeader(name: string, value: string) {
+        capturedHeaders[name] = value;
+      }
+
+      send(body: FormData) {
+        capturedBody = body;
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 250, total: 500 });
+        this.status = mockStatus;
+        this.responseText = mockResponseText;
+        this.onload?.();
+      }
+    }
+
+    globalThis.XMLHttpRequest = MockXHR as unknown as typeof XMLHttpRequest;
+    try {
+      setStoredToken("adm-jwt");
+      const file = new File(["png"], "poster.png", { type: "image/png" });
+      const res = await api.admin.uploadEventImage(file, (pct) => progressEvents.push(pct));
+
+      expect(capturedMethod).toBe("POST");
+      expect(capturedUrl).toBe("/api/admin/uploads/event-image");
+      expect(capturedHeaders.Authorization).toBe("Bearer adm-jwt");
+      expect((capturedBody as FormData | undefined)?.get("file")).toBe(file);
+      expect(progressEvents).toEqual([0, 50, 100]);
+      expect(res.image_url).toBe("/uploads/events/test-abc.png");
+
+      const onUnauthorized = vi.fn();
+      setUnauthorizedHandler(onUnauthorized);
+      mockStatus = 401;
+      mockResponseText = JSON.stringify({ detail: "Token expired", code: "TOKEN_EXPIRED" });
+
+      await expect(api.admin.uploadEventImage(file)).rejects.toMatchObject({
+        status: 401,
+        code: "TOKEN_EXPIRED",
+      });
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+
+      mockStatus = 413;
+      mockResponseText = JSON.stringify({
+        detail: "Image exceeds the maximum allowed size of 5 MB.",
+        code: "FILE_TOO_LARGE",
+      });
+      await expect(api.admin.uploadEventImage(file)).rejects.toMatchObject({
+        status: 413,
+        code: "FILE_TOO_LARGE",
+      });
+    } finally {
+      globalThis.XMLHttpRequest = OriginalXhr;
+    }
+  });
+
+  it("sends PATCH /api/auth/me with Bearer token, full_name, and optional phone", async () => {
+    setStoredToken("member-jwt");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse({
+        id: "u1",
+        full_name: "Ananya Kulkarni",
+        email: "ananya@example.com",
+        phone: "+91 98201 44120",
+        role: "CUSTOMER",
+        created_at: "2025-03-14T10:00:00Z",
+      }),
+    );
+
+    const updated = await api.auth.updateMe({
+      full_name: "Ananya Kulkarni",
+      phone: "+91 98201 44120",
+    });
+    expect(updated.full_name).toBe("Ananya Kulkarni");
+    expect(updated.phone).toBe("+91 98201 44120");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/auth/me");
+    expect(init?.method).toBe("PATCH");
+    expect((init?.headers as Headers).get("Authorization")).toBe("Bearer member-jwt");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      full_name: "Ananya Kulkarni",
+      phone: "+91 98201 44120",
+    });
+  });
 });

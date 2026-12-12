@@ -3,11 +3,12 @@ import { Link } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { AdminDashboardOut, EventDetailOut } from "../api/types";
 import { DeleteEventModal } from "../components/admin/DeleteEventModal";
+import { PublishEventModal } from "../components/admin/PublishEventModal";
 import { Card } from "../components/ui/Card";
 import { Searchbar } from "../components/ui/Searchbar";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { Typography } from "../components/ui/Typography";
-import { formatEventDateTime } from "../utils/events";
+import { formatEventDateTime, getEventImageUrl } from "../utils/events";
 import { formatINR } from "../utils/format";
 
 export function AdminDashboardPage() {
@@ -22,6 +23,7 @@ export function AdminDashboardPage() {
   const [selectedGaTierByEvent, setSelectedGaTierByEvent] = useState<Record<string, string>>({});
   const [addingSeatsEventId, setAddingSeatsEventId] = useState<string | null>(null);
   const [eventToDelete, setEventToDelete] = useState<EventDetailOut | null>(null);
+  const [eventToPublish, setEventToPublish] = useState<EventDetailOut | null>(null);
 
   const requestSeqRef = useRef(0);
   const hasDashboardRef = useRef(false);
@@ -292,17 +294,26 @@ export function AdminDashboardPage() {
                           className="flex flex-col gap-3 p-4 transition-colors duration-state-change hover:bg-light-surface-container-low md:table-row md:p-0"
                         >
                           <td className="md:px-5 md:py-4">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-title text-title-md text-light-on-surface">
-                                {event.title}
-                              </p>
-                              <span className="font-mono text-xs text-light-on-surface-variant">
-                                {event.event_code}
-                              </span>
+                            <div className="flex items-start gap-3">
+                              <img
+                                src={getEventImageUrl(event.category, event.image_url)}
+                                alt={`${event.title} poster`}
+                                className="h-12 w-16 shrink-0 rounded-md border border-light-outline-variant object-cover"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-title text-title-md text-light-on-surface">
+                                    {event.title}
+                                  </p>
+                                  <span className="font-mono text-xs text-light-on-surface-variant">
+                                    {event.event_code}
+                                  </span>
+                                </div>
+                                <p className="font-body text-body-sm text-light-on-surface-variant">
+                                  {event.venue_name}, {event.city}
+                                </p>
+                              </div>
                             </div>
-                            <p className="font-body text-body-sm text-light-on-surface-variant">
-                              {event.venue_name}, {event.city}
-                            </p>
                             <div className="mt-2 flex flex-wrap items-center gap-2 md:hidden">
                               <StatusBadge status={event.status} />
                               <span className="font-mono text-xs tabular-nums text-light-on-surface">
@@ -365,6 +376,21 @@ export function AdminDashboardPage() {
                                 {addingSeatsEventId === event.id ? "Adding..." : "+10 Seats"}
                               </button>
 
+                              {event.status === "DRAFT" && (
+                                <button
+                                  type="button"
+                                  aria-label={`Publish ${event.title}`}
+                                  onClick={() => {
+                                    setActionError(null);
+                                    setActionNotice(null);
+                                    setEventToPublish(event);
+                                  }}
+                                  className="rounded-md bg-light-primary px-3 py-1.5 font-label text-label-md text-light-on-primary transition-colors hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+                                >
+                                  Publish
+                                </button>
+                              )}
+
                               <Link
                                 to={`/admin/events/${event.id}/edit`}
                                 aria-label={`Edit ${event.title}`}
@@ -396,6 +422,27 @@ export function AdminDashboardPage() {
           </section>
         </>
       )}
+
+      <PublishEventModal
+        event={eventToPublish}
+        onClose={() => setEventToPublish(null)}
+        onPublished={(publishedEvent) => {
+          setDashboard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  events: prev.events.map((item) =>
+                    item.id === publishedEvent.id ? publishedEvent : item
+                  ),
+                }
+              : prev
+          );
+          setActionNotice(
+            `Published "${publishedEvent.title}" (${publishedEvent.event_code}) — status is now ${publishedEvent.status} and live in customer discovery.`
+          );
+          void loadDashboard({ background: true });
+        }}
+      />
 
       <DeleteEventModal
         event={eventToDelete}

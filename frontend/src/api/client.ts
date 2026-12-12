@@ -9,6 +9,7 @@ import type {
   CreateEventRequest,
   EventCategory,
   EventDetailOut,
+  EventImageUploadOut,
   EventListOut,
   EventSeatMapOut,
   EventSortOption,
@@ -17,10 +18,11 @@ import type {
   TicketTierOut,
   TokenResponse,
   UpdateEventRequest,
+  UpdateProfileRequest,
   UserOut,
 } from "./types";
 
-const TOKEN_STORAGE_KEY = "ashvaleela_access_token";
+export const TOKEN_STORAGE_KEY = "ashvaleela_access_token";
 
 type UnauthorizedHandler = () => void;
 
@@ -102,10 +104,13 @@ interface RawErrorBody {
   code?: string;
 }
 
-async function parseErrorResponse(response: Response): Promise<ApiError> {
-  const fallbackMessage = response.statusText || `Request failed (${response.status})`;
-  try {
-    const data = (await response.json()) as RawErrorBody;
+function buildApiErrorFromBody(
+  status: number,
+  statusText: string,
+  data: RawErrorBody | null
+): ApiError {
+  const fallbackMessage = statusText || `Request failed (${status})`;
+  if (data) {
     if (Array.isArray(data.detail)) {
       const validationErrors = data.detail.map((item) => {
         const loc = item.loc ?? [];
@@ -118,23 +123,29 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
       const combined = validationErrors.map((err) => err.message).join(" ");
       return new ApiError(
         combined || "Validation error.",
-        response.status,
+        status,
         "VALIDATION_ERROR",
         validationErrors
       );
     }
     if (typeof data.detail === "string" && data.detail.length > 0) {
-      return new ApiError(data.detail, response.status, data.code ?? "HTTP_ERROR");
+      return new ApiError(data.detail, status, data.code ?? "HTTP_ERROR");
     }
-  } catch {
-    // Response body is not valid JSON; fall back cleanly.
   }
+  return new ApiError(fallbackMessage, status, "HTTP_ERROR");
+}
 
-  return new ApiError(fallbackMessage, response.status, "HTTP_ERROR");
+async function parseErrorResponse(response: Response): Promise<ApiError> {
+  try {
+    const data = (await response.json()) as RawErrorBody;
+    return buildApiErrorFromBody(response.status, response.statusText, data);
+  } catch {
+    return buildApiErrorFromBody(response.status, response.statusText, null);
+  }
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PUT" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   auth?: boolean;
   headers?: Record<string, string>;
@@ -209,6 +220,17 @@ export const api = {
     },
     getMe(): Promise<UserOut> {
       return request<UserOut>("/api/auth/me", { method: "GET", auth: true });
+    },
+    updateMe(payload: UpdateProfileRequest): Promise<UserOut> {
+      const safePayload: UpdateProfileRequest = {
+        full_name: payload.full_name,
+        ...(payload.phone !== undefined ? { phone: payload.phone } : {}),
+      };
+      return request<UserOut>("/api/auth/me", {
+        method: "PATCH",
+        body: safePayload,
+        auth: true,
+      });
     },
   },
   events: {
@@ -288,6 +310,69 @@ export const api = {
       return request<TicketTierOut>(`/api/events/${eventId}/add-seats`, {
         method: "POST",
         body: payload,
+      });
+    },
+    uploadEventImage(
+      file: File,
+      onProgress?: (percent: number) => void
+    ): Promise<EventImageUploadOut> {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `${getApiBaseUrl()}/api/admin/uploads/event-image`);
+
+        const token = getStoredToken();
+        if (token) {
+          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+        }
+
+        if (xhr.upload) {
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable && event.total > 0) {
+              const pct = Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100)));
+              onProgress?.(pct);
+            }
+          };
+        }
+
+        xhr.onload = () => {
+          let parsed: unknown = null;
+          try {
+            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            parsed = null;
+          }
+
+          if (xhr.status >= 200 && xhr.status < 300 && parsed && typeof parsed === "object") {
+            onProgress?.(100);
+            resolve(parsed as EventImageUploadOut);
+            return;
+          }
+
+          const apiError = buildApiErrorFromBody(
+            xhr.status,
+            xhr.statusText,
+            (parsed as RawErrorBody | null) ?? null
+          );
+          if (apiError.status === 401) {
+            unauthorizedHandler?.();
+          }
+          reject(apiError);
+        };
+
+        xhr.onerror = () => {
+          reject(
+            new ApiError(
+              "Unable to reach server. Please check your connection.",
+              0,
+              "NETWORK_ERROR"
+            )
+          );
+        };
+
+        const formData = new FormData();
+        formData.append("file", file);
+        onProgress?.(0);
+        xhr.send(formData);
       });
     },
   },

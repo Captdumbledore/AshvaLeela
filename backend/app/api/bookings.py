@@ -27,7 +27,7 @@ def get_booking_detail(
     current_user: CurrentUser,
     db: DbSession,
 ) -> BookingDetailOut:
-    """Return details and QR token for a specific booking (owner or admin)."""
+    """Return details and QR token for a specific booking (owner only)."""
     return booking_service.get_booking_detail(db, booking_id=booking_id, user=current_user)
 
 
@@ -38,7 +38,7 @@ def cancel_booking(
     db: DbSession,
     payload: CancelBookingRequest | None = None,
 ) -> BookingDetailOut:
-    """Cancel a confirmed booking before event start and restore inventory atomically."""
+    """Cancel an owned confirmed booking before event start and restore inventory."""
     return booking_service.cancel_booking(
         db,
         booking_id=booking_id,

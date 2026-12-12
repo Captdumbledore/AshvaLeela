@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { BookingDetailOut } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { CancelBookingModal } from "../components/bookings/CancelBookingModal";
 import { QrPassCode } from "../components/bookings/QrPassCode";
 import { Card } from "../components/ui/Card";
@@ -17,11 +18,16 @@ interface BookingRouteState {
 
 export function BookingDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
   const location = useLocation();
   const routeState = (location.state as BookingRouteState | null) ?? null;
+  const ownedInitialBooking =
+    routeState?.booking && (!user || routeState.booking.user_id === user.id)
+      ? routeState.booking
+      : null;
 
-  const [booking, setBooking] = useState<BookingDetailOut | null>(routeState?.booking ?? null);
-  const [loading, setLoading] = useState<boolean>(!routeState?.booking);
+  const [booking, setBooking] = useState<BookingDetailOut | null>(ownedInitialBooking);
+  const [loading, setLoading] = useState<boolean>(!ownedInitialBooking);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const requestSeqRef = useRef(0);
@@ -33,13 +39,18 @@ export function BookingDetailPage() {
       return;
     }
     const reqId = ++requestSeqRef.current;
-    if (!routeState?.booking) {
+    if (!ownedInitialBooking) {
       setLoading(true);
     }
     setErrorMessage(null);
     try {
       const fresh = await api.bookings.getById(id);
       if (requestSeqRef.current !== reqId) {
+        return;
+      }
+      if (user && fresh.user_id !== user.id) {
+        setBooking(null);
+        setErrorMessage("You do not have access to this booking.");
         return;
       }
       setBooking(fresh);
@@ -55,7 +66,7 @@ export function BookingDetailPage() {
         setLoading(false);
       }
     }
-  }, [id, routeState?.booking]);
+  }, [id, ownedInitialBooking, user]);
 
   useEffect(() => {
     void loadBooking();
@@ -95,7 +106,9 @@ export function BookingDetailPage() {
   }
 
   const doorsOpen = formatDoorsOpen(booking.event.doors_open_time);
-  const cancelEligible = canCancelBooking(booking.status, booking.event.event_date);
+  const cancelEligible =
+    booking.event.status !== "CANCELLED" &&
+    canCancelBooking(booking.status, booking.event.event_date);
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
@@ -139,7 +152,14 @@ export function BookingDetailPage() {
         <div className="flex flex-col justify-between gap-6 border-b border-dashed border-light-outline-variant p-8 md:col-span-7 md:border-b-0 md:border-r">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <StatusBadge status={booking.status} />
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={booking.status} />
+                {booking.event.status === "CANCELLED" && (
+                  <span className="rounded-full bg-light-error-container px-2.5 py-0.5 font-label text-label-sm text-light-on-error-container">
+                    Event Cancelled
+                  </span>
+                )}
+              </div>
               <span className="font-mono text-mono-md tabular-nums text-light-on-surface-variant">
                 REF #{booking.booking_ref}
               </span>

@@ -13,3 +13,12 @@ class AdminDashboardOut(BaseModel):
     avg_occupancy_pct: float
     total_seats_remaining: int
     events: list[EventDetailOut]
+
+
+class EventImageUploadOut(BaseModel):
+    """Response returned after validating and storing an admin event image upload."""
+
+    image_url: str
+    filename: str
+    content_type: str
+    size_bytes: int

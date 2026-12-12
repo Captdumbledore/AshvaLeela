@@ -24,6 +24,11 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface UpdateProfileRequest {
+  full_name: string;
+  phone?: string | null;
+}
+
 export interface UserOut {
   id: string;
   full_name: string;
@@ -186,11 +191,13 @@ export interface BookingEventSummaryOut {
   id: string;
   event_code: string;
   title: string;
+  category?: EventCategory;
   venue_name: string;
   city: string;
   event_date: string;
   doors_open_time: string | null;
   gate_info: string | null;
+  image_url?: string | null;
   status: EventStatus;
 }
 
@@ -224,6 +231,13 @@ export interface AdminDashboardOut {
   avg_occupancy_pct: number;
   total_seats_remaining: number;
   events: EventDetailOut[];
+}
+
+export interface EventImageUploadOut {
+  image_url: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
 }
 
 export interface ValidationErrorItem {

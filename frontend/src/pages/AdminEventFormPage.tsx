@@ -8,13 +8,17 @@ import type {
   EventSeatMapOut,
   SeatOut,
   SeatRowInput,
+  UpdateEventRequest,
 } from "../api/types";
 import { DeleteEventModal } from "../components/admin/DeleteEventModal";
+import { EventImageUpload } from "../components/admin/EventImageUpload";
+import { PublishEventModal } from "../components/admin/PublishEventModal";
 import { Card } from "../components/ui/Card";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { Typography } from "../components/ui/Typography";
 import {
   CATEGORY_LIST,
+  DEFAULT_CITIES,
   normalizeDoorsOpenTime,
   toDateTimeLocalInput,
   toIsoDateTime,
@@ -141,10 +145,15 @@ export function AdminEventFormPage() {
   const [tiers, setTiers] = useState<TierDraft[]>([createDefaultTier(1)]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [tierActionNotice, setTierActionNotice] = useState<string | null>(null);
   const [addingTierId, setAddingTierId] = useState<string | null>(null);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [pendingPublishPayload, setPendingPublishPayload] = useState<
+    UpdateEventRequest | undefined
+  >(undefined);
 
   const requestSeqRef = useRef(0);
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
@@ -169,10 +178,13 @@ export function AdminEventFormPage() {
     setIsFeatured(false);
     setDescription("");
     setTiers([createDefaultTier(1)]);
+    setUploadingImage(false);
     setFormError(null);
     setTierActionNotice(null);
     setAddingTierId(null);
     setDeleteModalOpen(false);
+    setPublishModalOpen(false);
+    setPendingPublishPayload(undefined);
   }, []);
 
   const loadExistingEvent = useCallback(
@@ -401,6 +413,29 @@ export function AdminEventFormPage() {
     }
   }
 
+  function buildUpdatePayload(
+    common: { isoDate: string; doorsOpen: string | null; parsedDuration: number | null },
+    cleanedCode: string,
+    dateChanged: boolean,
+    targetStatus: ManualEditStatus
+  ): UpdateEventRequest {
+    return {
+      event_code: cleanedCode,
+      title: title.trim(),
+      description: description.trim(),
+      category,
+      status: targetStatus,
+      venue_name: venueName.trim(),
+      city: city.trim(),
+      ...(dateChanged ? { event_date: common.isoDate } : {}),
+      doors_open_time: common.doorsOpen,
+      duration_minutes: common.parsedDuration,
+      gate_info: gateInfo.trim() || null,
+      image_url: imageUrl.trim() || null,
+      is_featured: isFeatured,
+    };
+  }
+
   async function handleUpdateSubmit() {
     if (!id || !loadedEvent || submitting) {
       return;
@@ -408,7 +443,8 @@ export function AdminEventFormPage() {
     setFormError(null);
 
     const dateChanged = eventDate !== initialEventDateLocal;
-    const common = validateCommonFields(dateChanged);
+    const isPublishingDraft = loadedEvent.status === "DRAFT" && manualStatus === "ON_SALE";
+    const common = validateCommonFields(dateChanged || isPublishingDraft);
     if (!common) {
       return;
     }
@@ -420,27 +456,42 @@ export function AdminEventFormPage() {
 
     setSubmitting(true);
     try {
-      await api.admin.updateEvent(id, {
-        event_code: cleanedCode,
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        status: manualStatus,
-        venue_name: venueName.trim(),
-        city: city.trim(),
-        ...(dateChanged ? { event_date: common.isoDate } : {}),
-        doors_open_time: common.doorsOpen,
-        duration_minutes: common.parsedDuration,
-        gate_info: gateInfo.trim() || null,
-        image_url: imageUrl.trim() || null,
-        is_featured: isFeatured,
-      });
+      await api.admin.updateEvent(
+        id,
+        buildUpdatePayload(common, cleanedCode, dateChanged, manualStatus)
+      );
       navigate("/admin");
     } catch (error) {
       setFormError(error instanceof ApiError ? error.message : "Unable to update event.");
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleOpenPublishModalFromEdit() {
+    if (!loadedEvent || submitting) {
+      return;
+    }
+    setFormError(null);
+    setTierActionNotice(null);
+
+    const dateChanged = eventDate !== initialEventDateLocal;
+    const common = validateCommonFields(true);
+    if (!common) {
+      return;
+    }
+    const cleanedCode = eventCode.trim().toUpperCase();
+    if (!cleanedCode) {
+      setFormError("Event code cannot be blank before publishing.");
+      return;
+    }
+    if (loadedEvent.tiers.length === 0 || loadedEvent.total_capacity <= 0) {
+      setFormError("Event must have at least one valid ticket tier before publishing.");
+      return;
+    }
+
+    setPendingPublishPayload(buildUpdatePayload(common, cleanedCode, dateChanged, "ON_SALE"));
+    setPublishModalOpen(true);
   }
 
   async function handleTierAddTenSeats(tierId: string, tierName: string) {
@@ -540,6 +591,15 @@ export function AdminEventFormPage() {
         </div>
       )}
 
+      {isEditMode && loadedEvent && loadedEvent.status === "DRAFT" && (
+        <div className="flex flex-col justify-between gap-3 rounded-md border border-light-outline-variant bg-light-surface-container-low px-4 py-3 sm:flex-row sm:items-center">
+          <p className="font-body text-body-sm text-light-on-surface-variant">
+            This event is currently saved as a <strong className="text-light-on-surface">Draft</strong>{" "}
+            and is hidden from customers until published.
+          </p>
+        </div>
+      )}
+
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -631,6 +691,7 @@ export function AdminEventFormPage() {
               <input
                 id="admin-ev-city"
                 type="text"
+                list="ashvaleela-city-options"
                 required
                 maxLength={100}
                 value={city}
@@ -638,6 +699,11 @@ export function AdminEventFormPage() {
                 placeholder="Mumbai"
                 className={INPUT_CLASS}
               />
+              <datalist id="ashvaleela-city-options">
+                {DEFAULT_CITIES.map((cityName) => (
+                  <option key={cityName} value={cityName} />
+                ))}
+              </datalist>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -719,20 +785,12 @@ export function AdminEventFormPage() {
               </div>
             )}
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="admin-ev-image" className="font-label text-label-md text-light-on-surface">
-                Image URL (optional)
-              </label>
-              <input
-                id="admin-ev-image"
-                type="text"
-                maxLength={500}
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="/images/event-symphony.jpg"
-                className={INPUT_CLASS}
-              />
-            </div>
+            <EventImageUpload
+              value={imageUrl}
+              onChange={setImageUrl}
+              onUploadingChange={setUploadingImage}
+              disabled={submitting}
+            />
 
             <div className="flex items-center gap-2 sm:col-span-2">
               <input
@@ -937,19 +995,31 @@ export function AdminEventFormPage() {
               >
                 Delete Event
               </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="rounded-md bg-light-primary px-6 py-3 font-label text-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
-              >
-                {submitting ? "Saving..." : "Save Changes"}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={submitting || uploadingImage}
+                  className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-5 py-3 font-label text-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container-low disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-ink"
+                >
+                  {submitting ? "Saving..." : "Save Changes"}
+                </button>
+                {loadedEvent?.status === "DRAFT" && (
+                  <button
+                    type="button"
+                    disabled={submitting || uploadingImage}
+                    onClick={handleOpenPublishModalFromEdit}
+                    className="rounded-md bg-light-primary px-6 py-3 font-label text-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+                  >
+                    Publish Event
+                  </button>
+                )}
+              </div>
             </>
           ) : (
             <>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || uploadingImage}
                 onClick={() => void handleCreateSubmit("DRAFT")}
                 className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-5 py-3 font-label text-label-lg text-light-on-surface transition-colors hover:bg-light-surface-container-low disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-ink"
               >
@@ -957,7 +1027,7 @@ export function AdminEventFormPage() {
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || uploadingImage}
                 className="rounded-md bg-light-primary px-6 py-3 font-label text-label-lg text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
               >
                 {submitting ? "Publishing..." : "Publish Event"}
@@ -1057,11 +1127,28 @@ export function AdminEventFormPage() {
       )}
 
       {isEditMode && loadedEvent && (
-        <DeleteEventModal
-          event={deleteModalOpen ? loadedEvent : null}
-          onClose={() => setDeleteModalOpen(false)}
-          onDeleted={() => navigate("/admin")}
-        />
+        <>
+          <PublishEventModal
+            event={publishModalOpen ? loadedEvent : null}
+            pendingPayload={pendingPublishPayload}
+            onClose={() => setPublishModalOpen(false)}
+            onPublished={(publishedEvent) => {
+              setLoadedEvent(publishedEvent);
+              setManualStatus(
+                publishedEvent.status === "CANCELLED" ? "CANCELLED" : "ON_SALE"
+              );
+              setInitialEventDateLocal(toDateTimeLocalInput(publishedEvent.event_date));
+              setTierActionNotice(
+                `Published "${publishedEvent.title}" (${publishedEvent.event_code}) — status is now ${publishedEvent.status} and visible to customers.`
+              );
+            }}
+          />
+          <DeleteEventModal
+            event={deleteModalOpen ? loadedEvent : null}
+            onClose={() => setDeleteModalOpen(false)}
+            onDeleted={() => navigate("/admin")}
+          />
+        </>
       )}
     </div>
   );

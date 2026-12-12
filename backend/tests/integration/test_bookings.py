@@ -354,18 +354,24 @@ def test_booking_history_detail_ownership_and_cancellation_lifecycle(
     assert len(items) == 2
     assert all(not item.is_active for item in items)
 
-    # New booking on released seat succeeds, and ADMIN can cancel on behalf of owner
+    # New booking succeeds; ADMIN cannot cancel customer's booking via customer route
     rebooked = client.post(
         f"/api/events/{event.id}/book",
         json={"seat_ids": [str(seat.id)]},
         headers=other_headers,
     )
     assert rebooked.status_code == 201
+    rebooked_id = rebooked.json()["id"]
     admin_cancel = client.post(
-        f"/api/bookings/{rebooked.json()['id']}/cancel",
+        f"/api/bookings/{rebooked_id}/cancel",
         headers=admin_headers,
     )
-    assert admin_cancel.status_code == 200
+    assert admin_cancel.status_code == 403
+    owner_cancel = client.post(
+        f"/api/bookings/{rebooked_id}/cancel",
+        headers=other_headers,
+    )
+    assert owner_cancel.status_code == 200
 
 
 def test_cancel_rejected_after_event_start_and_rollback_on_db_error(
@@ -443,10 +449,12 @@ def test_booking_detail_and_cancel_auth_and_not_found(
     assert client.get(f"/api/bookings/{booking_id}").status_code == 401
     assert client.post(f"/api/bookings/{booking_id}/cancel").status_code == 401
 
-    # Admin can view another customer's booking -> 200
+    # Admin cannot view another customer's booking via customer-facing endpoint -> 403
     admin_view = client.get(f"/api/bookings/{booking_id}", headers=admin_headers)
-    assert admin_view.status_code == 200
-    assert admin_view.json()["user_id"] == str(owner.id)
+    assert admin_view.status_code == 403
+    owner_view = client.get(f"/api/bookings/{booking_id}", headers=owner_headers)
+    assert owner_view.status_code == 200
+    assert owner_view.json()["user_id"] == str(owner.id)
 
     # Nonexistent booking -> 404
     missing_id = "00000000-0000-0000-0000-000000000099"

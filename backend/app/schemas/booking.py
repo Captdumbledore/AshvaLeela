@@ -3,7 +3,7 @@ from datetime import datetime, time
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models.enums import BookingStatus, EventStatus
+from app.models.enums import BookingStatus, EventCategory, EventStatus
 
 
 class TierBookingItemInput(BaseModel):
@@ -59,11 +59,13 @@ class BookingEventSummaryOut(BaseModel):
     id: uuid.UUID
     event_code: str
     title: str
+    category: EventCategory
     venue_name: str
     city: str
     event_date: datetime
     doors_open_time: time | None
     gate_info: str | None
+    image_url: str | None = None
     status: EventStatus
 
 

@@ -60,6 +60,61 @@ describe("Layout components", () => {
     expect(onCityChange).toHaveBeenCalledWith("Mumbai");
   });
 
+  it("includes Indian destinations, Dubai & New York, deduplicates dynamic cities, and prevents mobile overflow", () => {
+    render(
+      <MemoryRouter>
+        <AppHeader
+          user={null}
+          selectedCity="all"
+          onCityChange={vi.fn()}
+          onSignOut={vi.fn()}
+          cities={["kochi", " Mumbai ", "Dubai", "Singapore", "singapore"]}
+        />
+      </MemoryRouter>,
+    );
+
+    const citySelect = screen.getByLabelText("Select city") as HTMLSelectElement;
+    expect(citySelect.className).toContain("truncate");
+    expect(citySelect.className).toContain("max-w-");
+
+    const optionLabels = Array.from(citySelect.options).map((opt) => opt.textContent?.trim());
+    expect(optionLabels[0]).toBe("All Cities");
+    expect(citySelect.value).toBe("all");
+
+    const expectedCities = [
+      "Kochi",
+      "Thiruvananthapuram",
+      "Kozhikode",
+      "Thrissur",
+      "Kollam",
+      "Palakkad",
+      "Chennai",
+      "Hyderabad",
+      "Pune",
+      "Ahmedabad",
+      "Jaipur",
+      "Goa",
+      "Kolkata",
+      "Lucknow",
+      "Chandigarh",
+      "Indore",
+      "Coimbatore",
+      "Mysuru",
+      "Visakhapatnam",
+      "Bhubaneswar",
+      "Dubai",
+      "New York",
+      "Singapore",
+    ];
+    for (const city of expectedCities) {
+      expect(optionLabels).toContain(city);
+    }
+
+    // No duplicate city names regardless of casing/whitespace
+    const normalized = optionLabels.map((label) => label?.toLowerCase());
+    expect(new Set(normalized).size).toBe(normalized.length);
+  });
+
   it("matches Stitch light MobileBottomNav, dashboard Admin icon, and AppFooter clearance", () => {
     render(
       <MemoryRouter initialEntries={["/bookings"]}>
@@ -84,9 +139,14 @@ describe("Layout components", () => {
     expect(footer.className).toContain("pb-16");
     expect(footer.className).toContain("md:pb-0");
     expect(screen.getByAltText("AshvaLeela").className).toContain("h-10");
+    expect(screen.getByText("Every event has a story. Be part of it.")).toBeInTheDocument();
     expect(
-      screen.getByText("Commercial event ticketing, live seat maps, and instant digital passes."),
-    ).toBeInTheDocument();
+      screen.queryByText(/Commercial event ticketing/i),
+    ).not.toBeInTheDocument();
+    const footerNav = within(footer).getByRole("navigation", { name: "Footer navigation" });
+    expect(within(footerNav).getByRole("link", { name: "Discover" })).toBeInTheDocument();
+    expect(within(footerNav).getByRole("link", { name: "Categories" })).toBeInTheDocument();
+    expect(within(footerNav).getByRole("link", { name: "My Bookings" })).toBeInTheDocument();
     expect(screen.getByText("© 2026 AshvaLeela").className).toContain("font-mono");
   });
 
@@ -107,6 +167,12 @@ describe("Layout components", () => {
     expect(screen.getByText("Site Admin")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign Out" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Admin/ }).length).toBeGreaterThanOrEqual(2);
+
+    const profileLinks = screen.getAllByRole("link", { name: /Profile/i });
+    expect(profileLinks.length).toBeGreaterThanOrEqual(1);
+    for (const link of profileLinks) {
+      expect(link).toHaveAttribute("href", "/profile");
+    }
   });
 
   it("hides Admin tab in MobileBottomNav and AppFooter for customers", () => {

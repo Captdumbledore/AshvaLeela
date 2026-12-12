@@ -28,6 +28,85 @@ export const SORT_OPTIONS: Array<{ value: EventSortOption; label: string }> = [
   { value: "seats_asc", label: "Fewest Seats Left" },
 ];
 
+export const DEFAULT_CITIES: readonly string[] = [
+  "Mumbai",
+  "Bengaluru",
+  "New Delhi",
+  "Kochi",
+  "Thiruvananthapuram",
+  "Kozhikode",
+  "Thrissur",
+  "Kollam",
+  "Palakkad",
+  "Chennai",
+  "Hyderabad",
+  "Pune",
+  "Ahmedabad",
+  "Jaipur",
+  "Goa",
+  "Kolkata",
+  "Lucknow",
+  "Chandigarh",
+  "Indore",
+  "Coimbatore",
+  "Mysuru",
+  "Visakhapatnam",
+  "Bhubaneswar",
+  "Dubai",
+  "New York",
+];
+
+export interface CityOption {
+  value: string;
+  label: string;
+}
+
+const CANONICAL_CITY_BY_KEY = new Map<string, string>(
+  DEFAULT_CITIES.map((city) => [city.toLowerCase(), city])
+);
+
+export function mergeUniqueCityNames(
+  existing: readonly string[],
+  incoming: Iterable<string>
+): string[] {
+  const byKey = new Map<string, string>();
+  for (const raw of existing) {
+    const cleaned = raw.trim();
+    const key = cleaned.toLowerCase();
+    if (!cleaned || key === "all" || key === "all cities") {
+      continue;
+    }
+    byKey.set(key, CANONICAL_CITY_BY_KEY.get(key) ?? cleaned);
+  }
+
+  let added = false;
+  for (const raw of incoming) {
+    const cleaned = raw.trim();
+    const key = cleaned.toLowerCase();
+    if (!cleaned || key === "all" || key === "all cities") {
+      continue;
+    }
+    if (!byKey.has(key)) {
+      byKey.set(key, CANONICAL_CITY_BY_KEY.get(key) ?? cleaned);
+      added = true;
+    }
+  }
+
+  if (!added) {
+    return existing as string[];
+  }
+  return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
+}
+
+export function buildCityOptions(dynamicCities: Iterable<string> = []): CityOption[] {
+  const merged = mergeUniqueCityNames(DEFAULT_CITIES, dynamicCities);
+  const sorted = [...merged].sort((a, b) => a.localeCompare(b));
+  return [
+    { value: "all", label: "All Cities" },
+    ...sorted.map((city) => ({ value: city, label: city })),
+  ];
+}
+
 const DEFAULT_EVENT_IMAGES: Record<EventCategory, string> = {
   LIVE_MUSIC: "/images/event-symphony.jpg",
   THEATER_ARTS: "/images/event-dance.jpg",
@@ -35,13 +114,25 @@ const DEFAULT_EVENT_IMAGES: Record<EventCategory, string> = {
   SPORTS: "/images/event-tennis.jpg",
 };
 
+export function resolveEventImageSrc(imageUrl?: string | null): string | null {
+  const cleaned = imageUrl?.trim();
+  if (!cleaned) {
+    return null;
+  }
+  const configuredBase = import.meta.env.VITE_API_BASE_URL;
+  if (cleaned.startsWith("/uploads/") && configuredBase) {
+    return `${configuredBase.replace(/\/+$/, "")}${cleaned}`;
+  }
+  return cleaned;
+}
+
 export function getEventImageUrl(
   category: EventCategory,
   imageUrl?: string | null
 ): string {
-  const cleaned = imageUrl?.trim();
-  if (cleaned) {
-    return cleaned;
+  const resolved = resolveEventImageSrc(imageUrl);
+  if (resolved) {
+    return resolved;
   }
   return DEFAULT_EVENT_IMAGES[category] ?? "/images/event-symphony.jpg";
 }

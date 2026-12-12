@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { BookingDetailOut, BookingFilterOption } from "../api/types";
+import { useAuth } from "../auth/AuthContext";
 import { CancelBookingModal } from "../components/bookings/CancelBookingModal";
 import { Card } from "../components/ui/Card";
 import { Chip } from "../components/ui/Chip";
@@ -33,6 +34,7 @@ function summarizeBookingItems(booking: BookingDetailOut): string {
 }
 
 export function BookingsPage() {
+  const { user } = useAuth();
   const [filterMode, setFilterMode] = useState<BookingFilterOption>("all");
   const [bookings, setBookings] = useState<BookingDetailOut[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,12 +46,15 @@ export function BookingsPage() {
     const reqId = ++requestSeqRef.current;
     setLoading(true);
     setErrorMessage(null);
+    setBookings([]);
     try {
       const response = await api.bookings.getMyBookings(filterMode);
       if (requestSeqRef.current !== reqId) {
         return;
       }
-      setBookings(response.items);
+      setBookings(
+        user ? response.items.filter((item) => item.user_id === user.id) : response.items
+      );
     } catch (error) {
       if (requestSeqRef.current !== reqId) {
         return;
@@ -62,7 +67,7 @@ export function BookingsPage() {
         setLoading(false);
       }
     }
-  }, [filterMode]);
+  }, [filterMode, user]);
 
   useEffect(() => {
     void loadBookings();
@@ -150,7 +155,9 @@ export function BookingsPage() {
       {!loading && !errorMessage && bookings.length > 0 && (
         <div className="flex flex-col gap-4">
           {bookings.map((booking) => {
-            const cancelEligible = canCancelBooking(booking.status, booking.event.event_date);
+            const cancelEligible =
+              booking.event.status !== "CANCELLED" &&
+              canCancelBooking(booking.status, booking.event.event_date);
 
             return (
               <Card
@@ -161,6 +168,11 @@ export function BookingsPage() {
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={booking.status} />
+                    {booking.event.status === "CANCELLED" && (
+                      <span className="rounded-full bg-light-error-container px-2.5 py-0.5 font-label text-label-sm text-light-on-error-container">
+                        Event Cancelled
+                      </span>
+                    )}
                     <span className="font-mono text-mono-md tabular-nums text-light-on-surface-variant">
                       {booking.booking_ref}
                     </span>

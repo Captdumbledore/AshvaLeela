@@ -32,9 +32,9 @@ backend/
 │   ├── models/              # ORM entities (User, Event, TicketTier, Seat, Booking, BookingItem) + PG constraints
 │   ├── repositories/        # SQLAlchemy queries, pessimistic locks (FOR UPDATE + populate_existing)
 │   ├── schemas/             # Pydantic request/response contracts (INR decimal conversion at API edge)
-│   ├── services/            # Transactional business workflows, lock ordering, idempotency, status sync
+│   ├── services/            # Transactional workflows, lock ordering, idempotency, status sync, local upload_service.py
 │   ├── cli.py               # Typer admin CLI (`create-admin`)
-│   └── main.py              # FastAPI app, CORS middleware, `/api/health`
+│   └── main.py              # FastAPI app, CORS middleware, `/uploads` static mount, `/api/health`
 └── tests/
     ├── unit/                # Pure domain/security unit tests
     ├── integration/         # End-to-end API & PostgreSQL constraint tests
@@ -45,14 +45,17 @@ backend/
 
 ```text
 frontend/
-├── public/assets/           # 7 AshvaLeela Stitch visual assets (logo, avatars, event photography)
+├── public/
+│   ├── images/              # 7 AshvaLeela Stitch visual assets (crest logo and event photography)
+│   └── favicon*.png / .ico  # AshvaLeela browser tab favicons & Apple touch icon
 └── src/
-    ├── api/                 # Fetch client (`VITE_API_BASE_URL` or `/api` Vite proxy), auth/event/booking/admin wrappers
-    ├── components/          # Shared UI primitives, AppHeader, AppFooter, MobileBottomNav, route guards, booking & admin widgets
-    ├── context/             # AuthContext (JWT storage, `/api/auth/me` hydration, 401 session cleanup)
-    ├── pages/               # Customer pages (Discovery, EventDetails, Bookings, BookingDetail), AuthPage, Admin pages
-    ├── types/               # TypeScript contracts mirroring backend Pydantic schemas
-    ├── utils/               # INR formatting/parsing (`formatINR`), timezone-safe dates, pure-TS QR SVG generator (`qrCode.ts`)
+    ├── api/
+    │   ├── client.ts        # Fetch & XHR upload client (`VITE_API_BASE_URL` or `/api` Vite proxy)
+    │   └── types.ts         # TypeScript contracts mirroring backend Pydantic schemas
+    ├── auth/                # AuthContext (JWT storage, `/api/auth/me` hydration, profile sync), ProtectedRoute, AdminRoute
+    ├── components/          # Shared UI primitives, AppHeader, AppFooter, MobileBottomNav, plus admin/, booking/, and bookings/ widgets
+    ├── pages/               # Customer pages (DiscoveryPage, CategoriesPage, EventDetailsPage, BookingsPage, BookingDetailPage, ProfilePage), AuthPage, AdminDashboardPage, AdminEventFormPage
+    ├── utils/               # INR formatting/parsing (`formatINR`), city/category helpers, timezone-safe dates, pure-TS QR SVG generator (`qrCode.ts`)
     └── tests/               # Vitest + React Testing Library integration & utility suites
 ```
 
@@ -67,7 +70,7 @@ frontend/
   3. `TicketTier` (`ORDER BY id`)
   4. `Seat` (`ORDER BY id`)
 - **Database Integrity Constraints:** Composite foreign keys prevent cross-event or cross-tier references between `Seat`, `TicketTier`, `Booking`, and `BookingItem`. Historical bookings are protected with `ON DELETE RESTRICT`. Active seat bookings enforce uniqueness on `seat_id` where `is_active = true`. Case-insensitive email uniqueness is enforced via a PostgreSQL unique index on `lower(email)`.
-- **Idempotency & Cancellation Policy:** `POST /api/events/{id}/book` supports an `Idempotency-Key` header scoped by `(user_id, event_id, idempotency_key)` with canonical payload hashing (conflicts return HTTP `409`). Authenticated owners and admins may cancel `CONFIRMED` bookings anytime before `event_date`.
+- **Idempotency & Cancellation Policy:** `POST /api/events/{id}/book` supports an `Idempotency-Key` header scoped by `(user_id, event_id, idempotency_key)` with canonical payload hashing (conflicts return HTTP `409`). Any authenticated booking owner may cancel their own `CONFIRMED` booking anytime before `event_date` (admins manage and cancel whole events via `PUT /api/events/{id}`, not other users' individual bookings).
 
 ---
 
@@ -81,19 +84,21 @@ All API routes are served under `/api` (plus `GET /api/health` liveness/DB probe
 | **Auth** | `POST /api/auth/register` | Public | Register a `CUSTOMER` account (case-insensitive unique email) |
 | **Auth** | `POST /api/auth/login` | Public | Authenticate and issue JWT bearer token |
 | **Auth** | `GET /api/auth/me` | Authenticated | Return current user profile & backend-verified role |
+| **Auth** | `PATCH /api/auth/me` | Authenticated | Update authenticated user's editable profile (`full_name`, `phone`); keeps `email` and `role` immutable |
 | **Events** | `GET /api/events` | Authenticated | List events (supports category, status, city, featured filters) |
 | **Events** | `GET /api/events/search` | Authenticated | Search, filter, and sort events |
 | **Events** | `GET /api/events/{id}` | Authenticated | Retrieve event details and ticket tiers |
 | **Events** | `GET /api/events/{id}/seats` | Authenticated | Retrieve assigned seat map and availability by tier |
-| **Bookings** | `POST /api/events/{id}/book` | Customer / User | Book GA or assigned seats with optional `Idempotency-Key` |
+| **Bookings** | `POST /api/events/{id}/book` | Authenticated | Book GA or assigned seats as the authenticated user with optional `Idempotency-Key` |
 | **Bookings** | `GET /api/bookings/me` | Authenticated | List current user's booking history |
-| **Bookings** | `GET /api/bookings/{id}` | Owner / Admin | Retrieve booking details and `qr_token` |
-| **Bookings** | `POST /api/bookings/{id}/cancel` | Owner / Admin | Cancel `CONFIRMED` booking before event start & restore inventory |
+| **Bookings** | `GET /api/bookings/{id}` | Owner only | Retrieve booking details and `qr_token` (strictly restricted to booking owner) |
+| **Bookings** | `POST /api/bookings/{id}/cancel` | Owner only | Cancel owner's `CONFIRMED` booking before event start & restore inventory |
 | **Admin** | `GET /api/admin/dashboard` | Admin | KPI summary + admin event management table |
 | **Admin** | `POST /api/events` | Admin | Create event, tiers, auto/custom `event_code`, and assigned seats |
-| **Admin** | `PUT /api/events/{id}` | Admin | Update event metadata and manual status (`DRAFT` / `ON_SALE` / `CANCELLED`) |
+| **Admin** | `PUT /api/events/{id}` | Admin | Update event metadata or manual status (`DRAFT` / `ON_SALE` / `CANCELLED`; event cancellation cascades to confirmed bookings) |
 | **Admin** | `DELETE /api/events/{id}` | Admin | Delete event (`409` if bookings exist) |
 | **Admin** | `POST /api/events/{id}/add-seats` | Admin | Add inventory (`+10` or custom count) to a `GENERAL_ADMISSION` tier |
+| **Admin** | `POST /api/admin/uploads/event-image` | Admin | Upload event poster (`JPG`, `JPEG`, `PNG`, `WebP`, up to `5 MB`) to local `uploads/events/` served via `/uploads` |
 
 ---
 
@@ -144,6 +149,8 @@ CREATE USER ashvaleela WITH PASSWORD 'ashvaleela_dev_pw';
 CREATE DATABASE ashvaleela OWNER ashvaleela;
 CREATE DATABASE ashvaleela_test OWNER ashvaleela;
 ```
+
+On Windows PowerShell, optional helper scripts are provided in `backend/scripts/start_postgres.ps1` and `backend/scripts/stop_postgres.ps1`. They auto-detect `pg_ctl.exe` (via `POSTGRES_BIN_DIR`, `POSTGRES_HOME`, `PATH`, or `%LOCALAPPDATA%` / `%ProgramFiles%`) and data directory (via `PGDATA`, `<repo>/pgdata`, `<backend>/pgdata`, or the PostgreSQL install `data` directory), and support optional `PGHOST` (`127.0.0.1`), `PGPORT` (`5432`), and `PG_LOG_FILE` (`backend/postgres.log`) environment overrides.
 
 ### 2. Backend Setup, Migrations & Admin Provisioning
 
@@ -220,19 +227,57 @@ For full verification results from the latest audit run, see [TEST_REPORT.md](TE
 
 ## Application Screenshots
 
-Genuine screenshots of the running AshvaLeela web application belong under `docs/screenshots/`. See the capture checklist in [docs/screenshots/README.md](docs/screenshots/README.md).
+All 21 screenshots below were captured from the live running AshvaLeela application (FastAPI + PostgreSQL 16 + React/Vite) and archived under [`docs/screenshots/`](docs/screenshots/README.md).
 
-> **Capture Pending:** Screenshot files have not yet been captured from the live running UI and will be added prior to final GitHub submission.
+### Authentication & User Profile
 
-| Screen | Expected Path |
-| :--- | :--- |
-| Sign In & Registration | `docs/screenshots/01-auth-login-register.png` *(pending capture)* |
-| Event Discovery | `docs/screenshots/02-event-discovery.png` *(pending capture)* |
-| Event Details & Seat / Tier Selection | `docs/screenshots/03-event-details-seat-map.png` *(pending capture)* |
-| Booking History | `docs/screenshots/04-booking-history.png` *(pending capture)* |
-| QR Ticket Pass & Cancellation Dialog | `docs/screenshots/05-qr-ticket-detail.png` *(pending capture)* |
-| Admin Dashboard | `docs/screenshots/06-admin-dashboard.png` *(pending capture)* |
-| Admin Create / Edit Event | `docs/screenshots/07-admin-event-form.png` *(pending capture)* |
+| Sign In | Create Account |
+| :---: | :---: |
+| ![Sign In](docs/screenshots/Event_Registeration.jpeg) | ![Create Account](docs/screenshots/Create_Account.jpeg) |
+
+| User Profile | Edit Profile |
+| :---: | :---: |
+| ![User Profile](docs/screenshots/Profile_page.jpeg) | ![Edit Profile](docs/screenshots/Edit_Profile.jpeg) |
+
+### Event Discovery & Category Exploration
+
+| Cinematic Hero Carousel (`Discover`) | Featured & Trending Catalog |
+| :---: | :---: |
+| ![Discover Hero](docs/screenshots/Discover.jpeg) | ![Featured and Trending](docs/screenshots/Discover_2.jpeg) |
+
+| Category Quick Jump & Upcoming Schedule | Dedicated Category Filtering (`/categories`) |
+| :---: | :---: |
+| ![Upcoming Schedule](docs/screenshots/Discover_3.jpeg) | ![Categories Page](docs/screenshots/Categories.jpeg) |
+
+### Event Details, General Admission & Assigned Seating
+
+| Event Details & Live Inventory | General Admission Tier Selection |
+| :---: | :---: |
+| ![Event Details](docs/screenshots/Event_Description.jpeg) | ![General Admission Booking](docs/screenshots/Event_Description_Booking.jpeg) |
+
+![Assigned Seating Interactive Seat Map](docs/screenshots/Select_Seats.jpeg)
+
+### Digital Passes, Booking History & Cancellation
+
+| Booking Confirmation & QR Entry Pass | My Bookings & Passes |
+| :---: | :---: |
+| ![Digital Entry Pass](docs/screenshots/Digital_Pass.jpeg) | ![My Bookings](docs/screenshots/My_Bookings.jpeg) |
+
+| Cancellation Confirmation Dialog | Preserved Cancelled & Confirmed Records |
+| :---: | :---: |
+| ![Cancel Booking Dialog](docs/screenshots/Cancel-Bookings_User.jpeg) | ![Cancelled Bookings and Records](docs/screenshots/Cancelled_Bookings_and_Booking_Records.jpeg) |
+
+### Organizer Admin & Inventory Controls
+
+![Admin Dashboard KPIs and Event Inventory](docs/screenshots/Admin_Dashboard.jpeg)
+
+| Create Event — Details | Create Event — Local Poster Upload | Create Event — Tiers & Publishing |
+| :---: | :---: | :---: |
+| ![Create Event Details](docs/screenshots/Create_Event.jpeg) | ![Create Event Upload](docs/screenshots/Create_Event_2.jpeg) | ![Create Event Tiers](docs/screenshots/Create_Event_3.jpeg) |
+
+| Cancelled Event Booking Guard | Protected Event Deletion (`409` Guard) |
+| :---: | :---: |
+| ![Cancelled Event View](docs/screenshots/Event_Cancellation.jpeg) | ![Protected Delete Modal](docs/screenshots/Delete_Event_Admin.jpeg) |
 
 ---
 
@@ -249,9 +294,14 @@ Genuine screenshots of the running AshvaLeela web application belong under `docs
 
 ### How AI Contributed Across the Lifecycle
 
-- **Design-to-Code Grounding:** Instead of building ad-hoc CSS, Stitch tokens (`primary`, `surface-container`, `Plus Jakarta Sans` / `Be Vietnam Pro`, responsive navigation rules) were extracted directly from the Stitch project and preserved in Tailwind v3 configuration and React components.
+- **Design-to-Code Grounding:** Instead of building ad-hoc CSS, Stitch tokens (`light-primary`, `light-surface-container`, `brand-ink`, `gold`, `Instrument Serif` / `Inter` / `JetBrains Mono`, responsive navigation rules) were extracted directly from the Stitch project and preserved in Tailwind v3 configuration and React components.
 - **Test-Driven Implementation & Concurrency Hardening:** Antigravity wrote failing unit, PostgreSQL constraint, API integration, and multi-session concurrency tests before implementing services and endpoints. Multi-phase audits caught real edge cases before freeze, including adding `.execution_options(populate_existing=True)` on `FOR UPDATE` repository queries, enforcing database-level `lower(email)` uniqueness under concurrent signups, reserving explicit seat row letters before auto-generating remaining rows, and clearing stale `Idempotency-Key` values on `409` payload conflicts.
 - **Verification of AI-Generated Utilities:** Rather than trusting generated code at face value, the custom pure-TypeScript QR encoder (`frontend/src/utils/qrCode.ts`) was independently verified by rasterizing generated SVGs and decoding representative backend tokens with `jsQR`.
+
+### Git Co-Authorship & Attribution
+
+- All repository commits carry explicit `Co-authored-by` trailers for **Google Antigravity** (`antigravity-support@google.com`) and **ChatGPT** (`support@openai.com`). These are official vendor-published contact addresses used for assessment attribution and are **not** verified GitHub co-author accounts.
+- **Google Stitch** is intentionally omitted from commit `Co-authored-by` trailers because no official vendor email address has been verified for Stitch; its UI design contribution is documented here and in [`prompts/MANIFEST.md`](prompts/MANIFEST.md).
 
 ### Reflection on Impact & Trade-offs
 
