@@ -342,4 +342,88 @@ describe("Admin Dashboard and RBAC", () => {
     expect(await screen.findByText("Cancelled GA Night")).toBeInTheDocument();
     expect(screen.getByLabelText("Filter events")).toHaveValue("");
   });
+
+  it("handles +10 Seats 400 and 404 errors, recovers from dashboard 500 via Retry, and ignores stale search responses", async () => {
+    const user = userEvent.setup();
+    let resolveSlowSearch!: (value: Response) => void;
+
+    const staleDash = {
+      ...DASHBOARD_DATA,
+      events: [
+        {
+          ...DASHBOARD_DATA.events[0],
+          id: "evt-stale",
+          title: "Stale Slow Search Result",
+        },
+      ],
+    };
+    const freshDash = {
+      ...DASHBOARD_DATA,
+      events: [
+        {
+          ...DASHBOARD_DATA.events[0],
+          id: "evt-fresh",
+          title: "Fresh Fast Search Result",
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      // Initial dashboard 500 failure -> Retry succeeds
+      .mockResolvedValueOnce(jsonResponse({ detail: "Database unavailable", code: "DB_DOWN" }, 500))
+      .mockResolvedValueOnce(jsonResponse(DASHBOARD_DATA))
+      // +10 Seats returns 400, then 404
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { detail: "Cannot add seats to assigned-seating tier.", code: "ASSIGNED_TIER_REQUIRES_SEAT_RECORDS" },
+          400,
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ detail: "Ticket tier not found for this event.", code: "TIER_NOT_FOUND" }, 404),
+      )
+      // Slow search ("Slow") resolves AFTER fast search ("Fast")
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveSlowSearch = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(jsonResponse(freshDash));
+
+    renderAt("/admin");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Database unavailable");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Midnight Jazz Quartet")).toBeInTheDocument();
+
+    // 400 error on +10 Seats
+    await user.click(screen.getByRole("button", { name: /\+10 Seats.*Midnight Jazz Quartet/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cannot add seats to assigned-seating tier.",
+    );
+
+    // 404 error on +10 Seats
+    await user.click(screen.getByRole("button", { name: /\+10 Seats.*Midnight Jazz Quartet/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ticket tier not found for this event.",
+    );
+
+    // Trigger Slow search then immediately overwrite with Fast search
+    const searchInput = screen.getByLabelText("Filter events");
+    await user.type(searchInput, "Slow");
+    await user.click(screen.getByRole("button", { name: "Submit search" }));
+
+    await user.clear(searchInput);
+    await user.type(searchInput, "Fast");
+    await user.click(screen.getByRole("button", { name: "Submit search" }));
+
+    expect(await screen.findByText("Fresh Fast Search Result")).toBeInTheDocument();
+    resolveSlowSearch(jsonResponse(staleDash));
+    await waitFor(() =>
+      expect(screen.queryByText("Stale Slow Search Result")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Fresh Fast Search Result")).toBeInTheDocument();
+  });
 });

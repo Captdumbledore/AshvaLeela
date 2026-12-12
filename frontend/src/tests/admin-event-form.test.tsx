@@ -503,4 +503,124 @@ describe("Admin Create and Edit Event flows", () => {
     expect(screen.getByLabelText(/Event Title/i)).toHaveValue("");
     expect(screen.getByLabelText(/Event Code/i)).toHaveValue("");
   });
+
+  it("handles edit-page add-seats 400/404 errors and ignores stale responses across edit-to-edit and in-flight edit-to-create", async () => {
+    const user = userEvent.setup();
+    const { Link } = await import("react-router-dom");
+
+    // 1. Edit-page per-tier +10 Seats 400 and 404 errors
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockResolvedValueOnce(jsonResponse(EXISTING_EVENT))
+      .mockResolvedValueOnce(jsonResponse(SEAT_MAP))
+      .mockResolvedValueOnce(
+        jsonResponse({ detail: "Cannot add seats to cancelled event.", code: "EVENT_CANCELLED" }, 400),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ detail: "Ticket tier not found for this event.", code: "TIER_NOT_FOUND" }, 404),
+      );
+
+    const { unmount } = renderAt("/admin/events/evt-edit-1/edit");
+    expect(await screen.findByDisplayValue("Winter Chamber Orchestra")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /\+10 Seats.*Balcony Standing/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cannot add seats to cancelled event.",
+    );
+
+    await user.click(screen.getByRole("button", { name: /\+10 Seats.*Balcony Standing/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ticket tier not found for this event.",
+    );
+    unmount();
+
+    // 2. Stale response from evt-1 ignored after navigating to evt-2
+    vi.restoreAllMocks();
+    let resolveEvt1Detail!: (value: Response) => void;
+    let resolveEvt1Seats!: (value: Response) => void;
+    const evt2 = {
+      ...EXISTING_EVENT,
+      id: "evt-edit-2",
+      event_code: "AL-2027-0022",
+      title: "Second Target Event",
+    };
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveEvt1Detail = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveEvt1Seats = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(jsonResponse(evt2))
+      .mockResolvedValueOnce(jsonResponse({ ...SEAT_MAP, event_id: "evt-edit-2", seats: [] }));
+
+    const { unmount: unmountEditToEdit } = render(
+      <MemoryRouter initialEntries={["/admin/events/evt-edit-1/edit"]}>
+        <AuthProvider>
+          <Link to="/admin/events/evt-edit-2/edit">Go Event 2</Link>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/Loading event configuration/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Go Event 2" }));
+    expect(await screen.findByDisplayValue("Second Target Event")).toBeInTheDocument();
+
+    resolveEvt1Detail(jsonResponse(EXISTING_EVENT));
+    resolveEvt1Seats(jsonResponse(SEAT_MAP));
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("Winter Chamber Orchestra")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByDisplayValue("Second Target Event")).toBeInTheDocument();
+    unmountEditToEdit();
+
+    // 3. In-flight stale response from evt-1 ignored after navigating directly to /admin/events/new
+    vi.restoreAllMocks();
+    let resolvePendingDetail!: (value: Response) => void;
+    let resolvePendingSeats!: (value: Response) => void;
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolvePendingDetail = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolvePendingSeats = resolve;
+          }),
+      );
+
+    render(
+      <MemoryRouter initialEntries={["/admin/events/evt-edit-1/edit"]}>
+        <AuthProvider>
+          <Link to="/admin/events/new">Go Create</Link>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/Loading event configuration/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Go Create" }));
+    expect(await screen.findByRole("heading", { name: "Create Event" })).toBeInTheDocument();
+
+    resolvePendingDetail(jsonResponse(EXISTING_EVENT));
+    resolvePendingSeats(jsonResponse(SEAT_MAP));
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("Winter Chamber Orchestra")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText(/Event Title/i)).toHaveValue("");
+  });
 });
