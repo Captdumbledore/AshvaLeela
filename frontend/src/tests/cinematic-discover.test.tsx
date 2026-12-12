@@ -235,4 +235,62 @@ describe("Cinematic Discover experience", () => {
     expect(screen.queryByText("Symphony Under Amber Lights")).not.toBeInTheDocument();
     expect(screen.queryByText("Sundown Indie Soundstage")).not.toBeInTheDocument();
   });
+
+  it("renders full-width stacked spotlight cards on mobile without horizontal peeking while preserving desktop 12-column grid", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/auth/me")) {
+        return jsonResponse(CUSTOMER_USER);
+      }
+      if (url.includes("/api/bookings/me")) {
+        return jsonResponse({ items: [], total: 0 });
+      }
+      return jsonResponse({ items: CINEMATIC_EVENTS, total: 3 });
+    });
+
+    renderDiscover();
+
+    const featuredSection = await screen.findByRole("region", { name: "Featured & Trending" });
+    const leadHeading = await within(featuredSection).findByRole("heading", {
+      name: "Symphony Under Amber Lights",
+    });
+    const leadCard = leadHeading.closest("article");
+    expect(leadCard).not.toBeNull();
+    expect(leadCard!.className).toContain("w-full");
+    expect(leadCard!.className).not.toContain("w-72");
+    expect(leadCard!.className).not.toContain("shrink-0");
+    expect(leadCard!.className).toContain("md:col-span-7");
+
+    const spotlightGrid = leadCard!.parentElement;
+    expect(spotlightGrid).not.toBeNull();
+    expect(spotlightGrid!.className).toContain("grid");
+    expect(spotlightGrid!.className).toContain("grid-cols-1");
+    expect(spotlightGrid!.className).toContain("md:grid-cols-12");
+    expect(spotlightGrid!.className).not.toContain("overflow-x-auto");
+
+    const secondaryHeading = within(featuredSection).getByRole("heading", {
+      name: "Aarohan Contemporary Dance",
+    });
+    const secondaryCard = secondaryHeading.closest("article");
+    expect(secondaryCard).not.toBeNull();
+    expect(secondaryCard!.className).toContain("w-full");
+    expect(secondaryCard!.className).not.toContain("w-72");
+    expect(secondaryCard!.className).toContain("sm:flex-row");
+
+    const leadImage = within(leadCard!).getByAltText("Symphony Under Amber Lights");
+    expect(leadImage.className).toContain("aspect-[16/9]");
+    expect(leadImage.className).toContain("md:h-80");
+
+    const leadCta = within(leadCard!).getByRole("link", { name: "Book Tickets" });
+    expect(leadCta.className).toContain("shrink-0");
+    expect(leadCta.className).toContain("whitespace-nowrap");
+    expect(leadCta.parentElement?.className).toContain("flex-wrap");
+
+    const chipGroup = within(featuredSection).getByRole("group", { name: "Filter trending events" });
+    expect(chipGroup.className).toContain("flex-wrap");
+
+    const mobileNav = screen.getByRole("navigation", { name: "Mobile navigation" });
+    expect(mobileNav.className).toContain("fixed");
+    expect(screen.getByRole("contentinfo").className).toContain("pb-16");
+  });
 });
