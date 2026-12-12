@@ -1,6 +1,8 @@
+import hashlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from app.core.config import get_settings
 from app.core.security import create_access_token, hash_password
@@ -251,3 +253,301 @@ def test_event_crud_persists_uploaded_image_and_rejects_unsafe_image_urls(
         json={"image_url": "javascript:alert(1)"},
     )
     assert unsafe_resp.status_code == 422
+
+
+def _clear_cloudinary_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (
+        "CLOUDINARY_CLOUD_NAME",
+        "CLOUDINARY_API_KEY",
+        "CLOUDINARY_API_SECRET",
+        "CLOUDINARY_UPLOAD_FOLDER",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    get_settings.cache_clear()
+
+
+def test_local_upload_fallback_when_cloudinary_unset(
+    client: TestClient,
+    db_session: Session,
+    isolated_upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_cloudinary_env(monkeypatch)
+    admin_headers = _create_user(
+        db_session, email="upload.local.fallback@ashvaleela.in", role=UserRole.ADMIN
+    )
+
+    resp = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("fallback.png", PNG_BYTES, "image/png")},
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["image_url"].startswith("/uploads/events/")
+    assert (isolated_upload_dir / "events" / body["filename"]).is_file()
+
+
+def test_cloudinary_upload_success_returns_https_url_and_saves_on_event(
+    client: TestClient,
+    db_session: Session,
+    isolated_upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_cloudinary_env(monkeypatch)
+    monkeypatch.setenv("CLOUDINARY_CLOUD_NAME", "demo-cloud")
+    monkeypatch.setenv("CLOUDINARY_API_KEY", "demo-key-123")
+    monkeypatch.setenv("CLOUDINARY_API_SECRET", "super-secret-value-xyz")
+    get_settings.cache_clear()
+
+    captured: dict[str, object] = {}
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            _ = (args, kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            _ = (exc_type, exc, tb)
+
+        async def post(self, url: str, *, data=None, files=None):
+            captured["url"] = url
+            captured["data"] = dict(data or {})
+            captured["files"] = dict(files or {})
+            return httpx.Response(
+                200,
+                json={
+                    "secure_url": "https://res.cloudinary.com/demo-cloud/image/upload/v1/ashvaleela/events/poster.png",
+                    "public_id": "ashvaleela/events/poster",
+                },
+            )
+
+    monkeypatch.setattr(upload_service.httpx, "AsyncClient", _FakeAsyncClient)
+    admin_headers = _create_user(
+        db_session, email="upload.cloud.ok@ashvaleela.in", role=UserRole.ADMIN
+    )
+
+    resp = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["image_url"] == (
+        "https://res.cloudinary.com/demo-cloud/image/upload/v1/ashvaleela/events/poster.png"
+    )
+    assert body["image_url"].startswith("https://")
+    assert body["content_type"] == "image/png"
+    assert body["size_bytes"] == len(PNG_BYTES)
+    assert "super-secret-value-xyz" not in resp.text
+
+    # No file written locally when Cloudinary is used
+    assert list((isolated_upload_dir / "events").iterdir()) == []
+
+    # Verify signed upload parameters & SHA-1 signature
+    assert captured["url"] == "https://api.cloudinary.com/v1_1/demo-cloud/image/upload"
+    sent_data = captured["data"]
+    assert isinstance(sent_data, dict)
+    assert sent_data["api_key"] == "demo-key-123"
+    assert sent_data["folder"] == "ashvaleela/events"
+    expected_sig_base = (
+        f"folder={sent_data['folder']}&public_id={sent_data['public_id']}"
+        f"&timestamp={sent_data['timestamp']}super-secret-value-xyz"
+    )
+    assert sent_data["signature"] == hashlib.sha1(expected_sig_base.encode("utf-8")).hexdigest()
+
+    # Verify returned HTTPS URL is accepted by existing event creation schema
+    event_resp = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "title": "Cloudinary Event Poster Test",
+            "description": "Event using Cloudinary HTTPS poster URL.",
+            "category": "LIVE_MUSIC",
+            "status": "ON_SALE",
+            "venue_name": "NCPA",
+            "city": "Mumbai",
+            "event_date": (datetime.now(UTC) + timedelta(days=10)).isoformat(),
+            "image_url": body["image_url"],
+            "tiers": [
+                {
+                    "name": "Standard",
+                    "price_paise": 100000,
+                    "is_assigned_seating": False,
+                    "total_capacity": 40,
+                }
+            ],
+        },
+    )
+    assert event_resp.status_code == 201
+    assert event_resp.json()["image_url"] == body["image_url"]
+
+
+def test_cloudinary_upload_failure_scenarios(
+    client: TestClient,
+    db_session: Session,
+    isolated_upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ = isolated_upload_dir
+    _clear_cloudinary_env(monkeypatch)
+    monkeypatch.setenv("CLOUDINARY_CLOUD_NAME", "demo-cloud")
+    monkeypatch.setenv("CLOUDINARY_API_KEY", "demo-key-123")
+    monkeypatch.setenv("CLOUDINARY_API_SECRET", "super-secret-value-xyz")
+    get_settings.cache_clear()
+
+    admin_headers = _create_user(
+        db_session, email="upload.cloud.fail@ashvaleela.in", role=UserRole.ADMIN
+    )
+
+    # 1. Non-200 response from Cloudinary
+    class _HttpErrorClient:
+        def __init__(self, *args, **kwargs) -> None:
+            _ = (args, kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            _ = (exc_type, exc, tb)
+
+        async def post(self, url: str, *, data=None, files=None):
+            _ = (url, data, files)
+            return httpx.Response(500, json={"error": {"message": "Upstream error"}})
+
+    monkeypatch.setattr(upload_service.httpx, "AsyncClient", _HttpErrorClient)
+    fail_resp = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
+    )
+    assert fail_resp.status_code == 502
+    assert fail_resp.json()["code"] == "CLOUDINARY_UPLOAD_FAILED"
+    assert "super-secret-value-xyz" not in fail_resp.text
+
+    # 2. Transport / network exception
+    class _ConnectErrorClient:
+        def __init__(self, *args, **kwargs) -> None:
+            _ = (args, kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            _ = (exc_type, exc, tb)
+
+        async def post(self, url: str, *, data=None, files=None):
+            _ = (url, data, files)
+            raise httpx.ConnectError("Connection timed out")
+
+    monkeypatch.setattr(upload_service.httpx, "AsyncClient", _ConnectErrorClient)
+    net_resp = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
+    )
+    assert net_resp.status_code == 502
+    assert net_resp.json()["code"] == "CLOUDINARY_UPLOAD_FAILED"
+
+    # 3. Missing or non-HTTPS URL returned
+    class _BadUrlClient:
+        def __init__(self, *args, **kwargs) -> None:
+            _ = (args, kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            _ = (exc_type, exc, tb)
+
+        async def post(self, url: str, *, data=None, files=None):
+            _ = (url, data, files)
+            return httpx.Response(200, json={"url": "http://insecure.example.com/a.png"})
+
+    monkeypatch.setattr(upload_service.httpx, "AsyncClient", _BadUrlClient)
+    bad_url_resp = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
+    )
+    assert bad_url_resp.status_code == 502
+    assert bad_url_resp.json()["code"] == "CLOUDINARY_UPLOAD_FAILED"
+
+
+def test_cloudinary_partial_missing_credentials_fails_closed(
+    client: TestClient,
+    db_session: Session,
+    isolated_upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_cloudinary_env(monkeypatch)
+    monkeypatch.setenv("CLOUDINARY_CLOUD_NAME", "demo-cloud")
+    get_settings.cache_clear()
+
+    admin_headers = _create_user(
+        db_session, email="upload.partial.creds@ashvaleela.in", role=UserRole.ADMIN
+    )
+
+    resp = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
+    )
+    assert resp.status_code == 500
+    assert resp.json()["code"] == "CLOUDINARY_CONFIG_ERROR"
+    assert list((isolated_upload_dir / "events").iterdir()) == []
+
+
+def test_cloudinary_validation_rejects_bad_type_and_oversized_before_external_call(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_cloudinary_env(monkeypatch)
+    monkeypatch.setenv("CLOUDINARY_CLOUD_NAME", "demo-cloud")
+    monkeypatch.setenv("CLOUDINARY_API_KEY", "demo-key-123")
+    monkeypatch.setenv("CLOUDINARY_API_SECRET", "super-secret-value-xyz")
+    get_settings.cache_clear()
+
+    called = False
+
+    class _ExplodingClient:
+        def __init__(self, *args, **kwargs) -> None:
+            _ = (args, kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            _ = (exc_type, exc, tb)
+
+        async def post(self, url: str, *, data=None, files=None):
+            nonlocal called
+            called = True
+            raise AssertionError("Cloudinary should not be called for invalid uploads")
+
+    monkeypatch.setattr(upload_service.httpx, "AsyncClient", _ExplodingClient)
+    admin_headers = _create_user(
+        db_session, email="upload.cloud.validate@ashvaleela.in", role=UserRole.ADMIN
+    )
+
+    bad_type = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("bad.svg", b"<svg></svg>", "image/svg+xml")},
+    )
+    assert bad_type.status_code == 400
+    assert bad_type.json()["code"] == "UNSUPPORTED_IMAGE_TYPE"
+
+    too_large = PNG_BYTES + b"\x00" * (upload_service.MAX_EVENT_IMAGE_BYTES + 1 - len(PNG_BYTES))
+    oversize = client.post(
+        "/api/admin/uploads/event-image",
+        headers=admin_headers,
+        files={"file": ("huge.png", too_large, "image/png")},
+    )
+    assert oversize.status_code == 413
+    assert oversize.json()["code"] == "FILE_TOO_LARGE"
+    assert called is False

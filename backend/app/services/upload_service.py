@@ -1,6 +1,9 @@
+import hashlib
+import time
 import uuid
 from pathlib import Path
 
+import httpx
 from fastapi import UploadFile
 
 from app.core.config import get_settings
@@ -57,8 +60,112 @@ def _detect_image_format(data: bytes) -> str | None:
     return None
 
 
+def _resolve_cloudinary_config() -> tuple[str, str, str, str] | None:
+    """Return Cloudinary settings when fully configured, None locally, or fail if partial."""
+    settings = get_settings()
+    cloud_name = (settings.CLOUDINARY_CLOUD_NAME or "").strip()
+    api_key = (settings.CLOUDINARY_API_KEY or "").strip()
+    api_secret = (settings.CLOUDINARY_API_SECRET or "").strip()
+    configured = [cloud_name, api_key, api_secret]
+
+    if not any(configured):
+        return None
+    if not all(configured):
+        raise AppError(
+            "Incomplete Cloudinary configuration. Set CLOUDINARY_CLOUD_NAME, "
+            "CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.",
+            code="CLOUDINARY_CONFIG_ERROR",
+            status_code=500,
+        )
+
+    folder = (settings.CLOUDINARY_UPLOAD_FOLDER or "ashvaleela/events").strip()
+    return cloud_name, api_key, api_secret, folder or "ashvaleela/events"
+
+
+def _build_cloudinary_signature(params: dict[str, str], api_secret: str) -> str:
+    """Compute Cloudinary SHA-1 upload signature from sorted request parameters."""
+    joined = "&".join(f"{key}={value}" for key, value in sorted(params.items()))
+    return hashlib.sha1(f"{joined}{api_secret}".encode()).hexdigest()
+
+
+async def _upload_to_cloudinary(
+    *,
+    content: bytes,
+    safe_filename: str,
+    public_id: str,
+    content_type: str,
+    cloud_name: str,
+    api_key: str,
+    api_secret: str,
+    folder: str,
+) -> str:
+    """Upload validated image bytes to Cloudinary via signed server-side POST."""
+    signed_params = {
+        "folder": folder,
+        "public_id": public_id,
+        "timestamp": str(int(time.time())),
+    }
+    signature = _build_cloudinary_signature(signed_params, api_secret)
+    endpoint = f"https://api.cloudinary.com/v1_1/{cloud_name}/image/upload"
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.post(
+                endpoint,
+                data={
+                    **signed_params,
+                    "api_key": api_key,
+                    "signature": signature,
+                },
+                files={"file": (safe_filename, content, content_type)},
+            )
+    except httpx.HTTPError as exc:
+        raise AppError(
+            "Failed to upload event image to cloud storage.",
+            code="CLOUDINARY_UPLOAD_FAILED",
+            status_code=502,
+        ) from exc
+
+    if response.status_code < 200 or response.status_code >= 300:
+        raise AppError(
+            "Cloud image storage rejected the upload.",
+            code="CLOUDINARY_UPLOAD_FAILED",
+            status_code=502,
+        )
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise AppError(
+            "Cloud image storage returned an invalid response.",
+            code="CLOUDINARY_UPLOAD_FAILED",
+            status_code=502,
+        ) from exc
+
+    secure_url = payload.get("secure_url") if isinstance(payload, dict) else None
+    if not isinstance(secure_url, str) or not secure_url.startswith("https://"):
+        raise AppError(
+            "Cloud image storage did not return a valid HTTPS URL.",
+            code="CLOUDINARY_UPLOAD_FAILED",
+            status_code=502,
+        )
+
+    return secure_url
+
+
+def _save_event_image_locally(*, content: bytes, safe_filename: str) -> str:
+    """Persist validated image bytes inside `uploads/events/` and return its relative path."""
+    events_dir = get_event_uploads_dir()
+    target_path = (events_dir / safe_filename).resolve()
+    if target_path.parent != events_dir:
+        raise BadRequestError("Invalid storage target path.", code="INVALID_IMAGE_PATH")
+
+    target_path.write_bytes(content)
+    return f"/uploads/events/{safe_filename}"
+
+
 async def save_event_image(upload: UploadFile) -> EventImageUploadOut:
-    """Validate and persist an uploaded event image inside `uploads/events/`."""
+    """Validate and persist an event image to Cloudinary (when configured) or local disk."""
     raw_name = Path(upload.filename or "").name
     ext = Path(raw_name).suffix.lower()
     expected_from_ext = _EXTENSION_TO_FORMAT.get(ext)
@@ -103,17 +210,29 @@ async def save_event_image(upload: UploadFile) -> EventImageUploadOut:
             code="INVALID_IMAGE_CONTENT",
         )
 
-    events_dir = get_event_uploads_dir()
-    safe_filename = f"{uuid.uuid4().hex}{ext}"
-    target_path = (events_dir / safe_filename).resolve()
-    if target_path.parent != events_dir:
-        raise BadRequestError("Invalid storage target path.", code="INVALID_IMAGE_PATH")
+    file_stem = uuid.uuid4().hex
+    safe_filename = f"{file_stem}{ext}"
+    canonical_mime = _CANONICAL_MIME[detected_format]
 
-    target_path.write_bytes(content)
+    cloudinary_cfg = _resolve_cloudinary_config()
+    if cloudinary_cfg is not None:
+        cloud_name, api_key, api_secret, folder = cloudinary_cfg
+        image_url = await _upload_to_cloudinary(
+            content=content,
+            safe_filename=safe_filename,
+            public_id=file_stem,
+            content_type=canonical_mime,
+            cloud_name=cloud_name,
+            api_key=api_key,
+            api_secret=api_secret,
+            folder=folder,
+        )
+    else:
+        image_url = _save_event_image_locally(content=content, safe_filename=safe_filename)
 
     return EventImageUploadOut(
-        image_url=f"/uploads/events/{safe_filename}",
+        image_url=image_url,
         filename=safe_filename,
-        content_type=_CANONICAL_MIME[detected_format],
+        content_type=canonical_mime,
         size_bytes=total_bytes,
     )
