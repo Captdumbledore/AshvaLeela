@@ -13,7 +13,12 @@ import { DeleteEventModal } from "../components/admin/DeleteEventModal";
 import { Card } from "../components/ui/Card";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { Typography } from "../components/ui/Typography";
-import { CATEGORY_LIST, toDateTimeLocalInput, toIsoDateTime } from "../utils/events";
+import {
+  CATEGORY_LIST,
+  normalizeDoorsOpenTime,
+  toDateTimeLocalInput,
+  toIsoDateTime,
+} from "../utils/events";
 import { formatINR, rupeesToPaise } from "../utils/format";
 
 type ManualEditStatus = "DRAFT" | "ON_SALE" | "CANCELLED";
@@ -74,6 +79,12 @@ function parseRowsInput(
       };
     }
     const rowLabel = match[1].toUpperCase();
+    if (rowLabel.length > 16) {
+      return {
+        rows: null,
+        error: `Row label "${rowLabel}" exceeds 16 characters.`,
+      };
+    }
     const seatCount = Number(match[2]);
     if (seatCount < 1 || seatCount > 200) {
       return {
@@ -119,6 +130,7 @@ export function AdminEventFormPage() {
   const [venueName, setVenueName] = useState("");
   const [city, setCity] = useState("");
   const [eventDate, setEventDate] = useState("");
+  const [initialEventDateLocal, setInitialEventDateLocal] = useState("");
   const [doorsOpenTime, setDoorsOpenTime] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("");
   const [gateInfo, setGateInfo] = useState("");
@@ -135,6 +147,33 @@ export function AdminEventFormPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const requestSeqRef = useRef(0);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
+
+  const resetFormState = useCallback(() => {
+    setLoading(false);
+    setLoadError(null);
+    setLoadedEvent(null);
+    setSeatMap(null);
+    setTitle("");
+    setEventCode("");
+    setCategory("LIVE_MUSIC");
+    setManualStatus("ON_SALE");
+    setVenueName("");
+    setCity("");
+    setEventDate("");
+    setInitialEventDateLocal("");
+    setDoorsOpenTime("");
+    setDurationMinutes("");
+    setGateInfo("");
+    setImageUrl("");
+    setIsFeatured(false);
+    setDescription("");
+    setTiers([createDefaultTier(1)]);
+    setFormError(null);
+    setTierActionNotice(null);
+    setAddingTierId(null);
+    setDeleteModalOpen(false);
+  }, []);
 
   const loadExistingEvent = useCallback(
     async (options: { background?: boolean } = {}) => {
@@ -170,9 +209,15 @@ export function AdminEventFormPage() {
           );
           setVenueName(eventData.venue_name);
           setCity(eventData.city);
-          setEventDate(toDateTimeLocalInput(eventData.event_date));
+          const localDate = toDateTimeLocalInput(eventData.event_date);
+          setEventDate(localDate);
+          setInitialEventDateLocal(localDate);
           setDoorsOpenTime(
-            eventData.doors_open_time ? eventData.doors_open_time.slice(0, 5) : ""
+            eventData.doors_open_time
+              ? eventData.doors_open_time.endsWith(":00")
+                ? eventData.doors_open_time.slice(0, 5)
+                : eventData.doors_open_time
+              : ""
           );
           setDurationMinutes(
             eventData.duration_minutes !== null ? String(eventData.duration_minutes) : ""
@@ -201,10 +246,20 @@ export function AdminEventFormPage() {
   );
 
   useEffect(() => {
+    requestSeqRef.current += 1;
     if (isEditMode) {
       void loadExistingEvent();
+    } else {
+      resetFormState();
     }
-  }, [isEditMode, loadExistingEvent]);
+  }, [isEditMode, loadExistingEvent, resetFormState]);
+
+  useEffect(() => {
+    if (formError) {
+      errorBannerRef.current?.focus();
+      errorBannerRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }
+  }, [formError]);
 
   const totalDraftCapacity = useMemo(
     () =>
@@ -232,8 +287,9 @@ export function AdminEventFormPage() {
     setTiers((prev) => prev.map((tier, idx) => (idx === index ? { ...tier, ...patch } : tier)));
   }
 
-  function validateCommonFields(): {
+  function validateCommonFields(requireFutureDate: boolean): {
     isoDate: string;
+    doorsOpen: string | null;
     parsedDuration: number | null;
   } | null {
     if (title.trim().length < 5) {
@@ -245,8 +301,13 @@ export function AdminEventFormPage() {
       return null;
     }
     const isoDate = toIsoDateTime(eventDate);
-    if (!isoDate || new Date(isoDate).getTime() <= Date.now()) {
+    if (!isoDate || (requireFutureDate && new Date(isoDate).getTime() <= Date.now())) {
       setFormError("Event date must be a valid future date and time.");
+      return null;
+    }
+    const doorsResult = normalizeDoorsOpenTime(doorsOpenTime);
+    if (doorsResult.error) {
+      setFormError(doorsResult.error);
       return null;
     }
     let parsedDuration: number | null = null;
@@ -258,7 +319,7 @@ export function AdminEventFormPage() {
       }
       parsedDuration = numeric;
     }
-    return { isoDate, parsedDuration };
+    return { isoDate, doorsOpen: doorsResult.value, parsedDuration };
   }
 
   async function handleCreateSubmit(targetStatus: "DRAFT" | "ON_SALE") {
@@ -267,7 +328,7 @@ export function AdminEventFormPage() {
     }
     setFormError(null);
 
-    const common = validateCommonFields();
+    const common = validateCommonFields(true);
     if (!common) {
       return;
     }
@@ -325,7 +386,7 @@ export function AdminEventFormPage() {
         venue_name: venueName.trim(),
         city: city.trim(),
         event_date: common.isoDate,
-        doors_open_time: doorsOpenTime.trim() ? `${doorsOpenTime.trim()}:00` : null,
+        doors_open_time: common.doorsOpen,
         duration_minutes: common.parsedDuration,
         gate_info: gateInfo.trim() || null,
         image_url: imageUrl.trim() || null,
@@ -346,7 +407,8 @@ export function AdminEventFormPage() {
     }
     setFormError(null);
 
-    const common = validateCommonFields();
+    const dateChanged = eventDate !== initialEventDateLocal;
+    const common = validateCommonFields(dateChanged);
     if (!common) {
       return;
     }
@@ -366,8 +428,8 @@ export function AdminEventFormPage() {
         status: manualStatus,
         venue_name: venueName.trim(),
         city: city.trim(),
-        event_date: common.isoDate,
-        doors_open_time: doorsOpenTime.trim() ? `${doorsOpenTime.trim()}:00` : null,
+        ...(dateChanged ? { event_date: common.isoDate } : {}),
+        doors_open_time: common.doorsOpen,
         duration_minutes: common.parsedDuration,
         gate_info: gateInfo.trim() || null,
         image_url: imageUrl.trim() || null,
@@ -460,8 +522,10 @@ export function AdminEventFormPage() {
 
       {formError && (
         <div
+          ref={errorBannerRef}
+          tabIndex={-1}
           role="alert"
-          className="rounded-md border border-light-error bg-light-error-container px-4 py-3 font-body text-body-md text-light-on-error-container"
+          className="rounded-md border border-light-error bg-light-error-container px-4 py-3 font-body text-body-md text-light-on-error-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-error"
         >
           {formError}
         </div>
@@ -597,6 +661,7 @@ export function AdminEventFormPage() {
               <input
                 id="admin-ev-doors"
                 type="time"
+                step={1}
                 value={doorsOpenTime}
                 onChange={(e) => setDoorsOpenTime(e.target.value)}
                 className={`${INPUT_CLASS} font-mono tabular-nums`}
@@ -726,7 +791,7 @@ export function AdminEventFormPage() {
                         <button
                           type="button"
                           onClick={() => setTiers((prev) => prev.filter((_, i) => i !== index))}
-                          className="font-label text-xs text-light-error hover:underline"
+                          className="rounded-sm font-label text-xs text-light-error hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-error"
                         >
                           Remove Tier {n}
                         </button>
@@ -745,6 +810,7 @@ export function AdminEventFormPage() {
                           id={`tier-name-${index}`}
                           type="text"
                           required
+                          maxLength={120}
                           value={tier.name}
                           onChange={(e) => updateTier(index, { name: e.target.value })}
                           className={INPUT_CLASS}
@@ -798,6 +864,7 @@ export function AdminEventFormPage() {
                         <input
                           id={`tier-desc-${index}`}
                           type="text"
+                          maxLength={500}
                           value={tier.description}
                           onChange={(e) => updateTier(index, { description: e.target.value })}
                           className={INPUT_CLASS}
@@ -946,23 +1013,39 @@ export function AdminEventFormPage() {
                 </div>
 
                 {tier.is_assigned_seating && (
-                  <div className="flex flex-wrap gap-2 border-t border-light-outline-variant pt-4">
+                  <div className="space-y-3 border-t border-light-outline-variant pt-4">
                     {tierSeats.length === 0 ? (
                       <p className="font-body text-body-sm text-light-on-surface-variant">
                         No seat records found for this tier.
                       </p>
                     ) : (
-                      tierSeats.map((seat) => (
-                        <span
-                          key={seat.id}
-                          className={`rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums ${
-                            seat.status === "AVAILABLE"
-                              ? "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface"
-                              : "border-light-outline-variant/50 bg-light-surface-container text-light-on-surface-variant"
-                          }`}
-                        >
-                          Seat {seat.seat_code} · {seat.status}
-                        </span>
+                      Array.from(
+                        tierSeats.reduce((map, seat) => {
+                          const existing = map.get(seat.row_label) ?? [];
+                          existing.push(seat);
+                          map.set(seat.row_label, existing);
+                          return map;
+                        }, new Map<string, SeatOut[]>())
+                      ).map(([rowLabel, rowSeats]) => (
+                        <div key={rowLabel} className="flex flex-wrap items-center gap-2">
+                          <span className="w-16 font-mono text-mono-md text-light-on-surface-variant">
+                            Row {rowLabel}
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {rowSeats.map((seat) => (
+                              <span
+                                key={seat.id}
+                                className={`rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums ${
+                                  seat.status === "AVAILABLE"
+                                    ? "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface"
+                                    : "border-light-outline-variant/50 bg-light-surface-container text-light-on-surface-variant"
+                                }`}
+                              >
+                                Seat {seat.seat_code} · {seat.status}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
                       ))
                     )}
                   </div>

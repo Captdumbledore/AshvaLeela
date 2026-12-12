@@ -241,6 +241,20 @@ export function AdminDashboardPage() {
                 <Typography variant="body" className="text-light-on-surface-variant">
                   Create a new event or clear your search filter.
                 </Typography>
+                {(appliedQuery.trim() !== "" || searchInput.trim() !== "") && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchInput("");
+                        setAppliedQuery("");
+                      }}
+                      className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-ink"
+                    >
+                      Clear Search
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">

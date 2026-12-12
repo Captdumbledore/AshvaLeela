@@ -105,3 +105,23 @@ export function toIsoDateTime(localValue: string): string | null {
   }
   return date.toISOString();
 }
+
+export function normalizeDoorsOpenTime(raw: string): {
+  value: string | null;
+  error?: string;
+} {
+  const cleaned = raw.trim();
+  if (!cleaned) {
+    return { value: null };
+  }
+  if (/^([01]\d|2[0-3]):([0-5]\d)$/.test(cleaned)) {
+    return { value: `${cleaned}:00` };
+  }
+  if (/^([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/.test(cleaned)) {
+    return { value: cleaned };
+  }
+  return {
+    value: null,
+    error: "Doors open time must be in HH:MM or HH:MM:SS (24-hour) format.",
+  };
+}

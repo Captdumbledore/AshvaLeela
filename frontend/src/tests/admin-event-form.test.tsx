@@ -253,7 +253,8 @@ describe("Admin Create and Edit Event flows", () => {
 
     expect(await screen.findByDisplayValue("Winter Chamber Orchestra")).toBeInTheDocument();
 
-    // Assigned seat records are displayed cleanly alongside GA inventory
+    // Seat records are grouped cleanly by row label
+    expect(screen.getByText("Row A")).toBeInTheDocument();
     expect(screen.getByText(/Seat A1 · BOOKED/i)).toBeInTheDocument();
     expect(screen.getByText(/Seat A2 · AVAILABLE/i)).toBeInTheDocument();
 
@@ -282,5 +283,224 @@ describe("Admin Create and Edit Event flows", () => {
     const putPayload = JSON.parse(String(putCall![1]?.body));
     expect(putPayload.status).toBe("CANCELLED");
     expect(putPayload).not.toHaveProperty("tiers");
+    // event_date was unchanged so it must be omitted from PUT
+    expect(putPayload).not.toHaveProperty("event_date");
+  });
+
+  it("publishes ON_SALE event (201) with automatic assigned rows (null), normalizes doors_open_time, and validates row rules", async () => {
+    const user = userEvent.setup();
+    const { fireEvent } = await import("@testing-library/react");
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockResolvedValueOnce(jsonResponse(EXISTING_EVENT, 201))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          tickets_sold_30d: 0,
+          gross_revenue_paise: 0,
+          currency: "INR",
+          active_events_count: 1,
+          avg_occupancy_pct: 0,
+          total_seats_remaining: 20,
+          events: [EXISTING_EVENT],
+        }),
+      );
+
+    renderAt("/admin/events/new");
+
+    await user.type(await screen.findByLabelText(/Event Title/i), "Published Auto-Row Gala");
+    await user.type(screen.getByLabelText(/Venue Name/i), "Kamani Hall");
+    await user.type(screen.getByLabelText(/^City/i), "New Delhi");
+    await user.type(screen.getByLabelText(/^Description \*/i), "Auto rows test.");
+    await user.type(screen.getByLabelText(/Event Date/i), "2027-12-28T19:00");
+    fireEvent.change(screen.getByLabelText(/Doors Open Time/i), { target: { value: "18:30:45" } });
+
+    await user.click(screen.getByLabelText(/Tier 1 Assigned Seating/i));
+    await user.clear(screen.getByLabelText(/Tier 1 Capacity/i));
+    await user.type(screen.getByLabelText(/Tier 1 Capacity/i), "20");
+
+    // Over-long row label (> 16 chars) triggers validation and focuses alert
+    await user.type(screen.getByLabelText(/Tier 1 Custom Rows/i), "VERYLONGROWLABEL17:20");
+    await user.click(screen.getByRole("button", { name: "Publish Event" }));
+
+    const alertEl = await screen.findByRole("alert");
+    expect(alertEl).toHaveTextContent(/exceeds 16 characters/i);
+    expect(document.activeElement).toBe(alertEl);
+
+    // Mismatched row capacity triggers clear validation
+    await user.clear(screen.getByLabelText(/Tier 1 Custom Rows/i));
+    await user.type(screen.getByLabelText(/Tier 1 Custom Rows/i), "A:10");
+    await user.click(screen.getByRole("button", { name: "Publish Event" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/must equal tier capacity/i);
+
+    // Leave custom rows blank -> sends rows: null and status: ON_SALE
+    await user.clear(screen.getByLabelText(/Tier 1 Custom Rows/i));
+    await user.click(screen.getByRole("button", { name: "Publish Event" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /Events & Seat Inventory/i })).toBeInTheDocument(),
+    );
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url).endsWith("/api/events") && init?.method === "POST",
+    );
+    expect(postCall).toBeTruthy();
+    const postPayload = JSON.parse(String(postCall![1]?.body));
+    expect(postPayload.status).toBe("ON_SALE");
+    expect(postPayload.doors_open_time).toBe("18:30:45");
+    expect(postPayload.tiers[0].is_assigned_seating).toBe(true);
+    expect(postPayload.tiers[0].rows).toBeNull();
+  });
+
+  it("allows updating past event metadata when date is unchanged, rejects changed past date, handles PUT 409, and groups seats by row", async () => {
+    const user = userEvent.setup();
+    const pastEvent = {
+      ...EXISTING_EVENT,
+      id: "evt-past-1",
+      event_date: "2020-05-10T18:00:00Z",
+      doors_open_time: "17:15:00",
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockResolvedValueOnce(jsonResponse(pastEvent))
+      .mockResolvedValueOnce(jsonResponse({ ...SEAT_MAP, event_id: "evt-past-1" }))
+      // PUT returns 409 EVENT_CODE_EXISTS first, then 422 validation error, then succeeds
+      .mockResolvedValueOnce(
+        jsonResponse({ detail: "Event code already exists.", code: "EVENT_CODE_EXISTS" }, 409),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { detail: [{ loc: ["body", "title"], msg: "Title validation failed." }] },
+          422,
+        ),
+      )
+      // 3rd PUT succeeds without event_date
+      .mockResolvedValueOnce(jsonResponse({ ...pastEvent, title: "Updated Past Event Title" }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          tickets_sold_30d: 0,
+          gross_revenue_paise: 0,
+          currency: "INR",
+          active_events_count: 0,
+          avg_occupancy_pct: 0,
+          total_seats_remaining: 0,
+          events: [],
+        }),
+      );
+
+    renderAt("/admin/events/evt-past-1/edit");
+
+    expect(await screen.findByDisplayValue("Winter Chamber Orchestra")).toBeInTheDocument();
+    expect(screen.getByText("Row A")).toBeInTheDocument();
+    expect(screen.getByText(/Seat A1 · BOOKED/i)).toBeInTheDocument();
+
+    // Changing date to a past timestamp fails client validation
+    await user.clear(screen.getByLabelText(/Event Date/i));
+    await user.type(screen.getByLabelText(/Event Date/i), "2021-01-01T12:00");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/valid future date/i);
+
+    // Restore original unchanged date -> succeeds in validating metadata edit even though event is in the past
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const d = new Date(pastEvent.event_date);
+    const localOrig = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    await user.clear(screen.getByLabelText(/Event Date/i));
+    await user.type(screen.getByLabelText(/Event Date/i), localOrig);
+
+    await user.clear(screen.getByLabelText(/Event Title/i));
+    await user.type(screen.getByLabelText(/Event Title/i), "Updated Past Event Title");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Event code already exists.");
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Title validation failed.");
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /Events & Seat Inventory/i })).toBeInTheDocument(),
+    );
+
+    const putCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url).endsWith("/api/events/evt-past-1") && init?.method === "PUT",
+    );
+    const putBody = JSON.parse(String(putCall![1]?.body));
+    expect(putBody.title).toBe("Updated Past Event Title");
+    expect(putBody).not.toHaveProperty("event_date");
+    expect(putBody.doors_open_time).toBe("17:15:00");
+  });
+
+  it("handles edit 404, edit-page delete 409 and 200, and resets state on edit-to-create route transition", async () => {
+    const user = userEvent.setup();
+    const { Link } = await import("react-router-dom");
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Event not found.", code: "EVENT_NOT_FOUND" }, 404))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Event not found.", code: "EVENT_NOT_FOUND" }, 404));
+
+    const { unmount } = renderAt("/admin/events/missing-id/edit");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Event not found.");
+    unmount();
+
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockResolvedValueOnce(jsonResponse(EXISTING_EVENT))
+      .mockResolvedValueOnce(jsonResponse(SEAT_MAP))
+      // Delete returns 409 first, then 200
+      .mockResolvedValueOnce(
+        jsonResponse({ detail: "Cannot delete event with existing bookings.", code: "EVENT_HAS_BOOKINGS" }, 409),
+      )
+      .mockResolvedValueOnce(jsonResponse({ detail: "Event deleted", id: "evt-edit-1" }, 200))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          tickets_sold_30d: 0,
+          gross_revenue_paise: 0,
+          currency: "INR",
+          active_events_count: 0,
+          avg_occupancy_pct: 0,
+          total_seats_remaining: 0,
+          events: [],
+        }),
+      );
+
+    renderAt("/admin/events/evt-edit-1/edit");
+    expect(await screen.findByDisplayValue("Winter Chamber Orchestra")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Delete Event" }));
+    await user.click(screen.getByRole("button", { name: "Confirm Delete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot delete event");
+
+    await user.click(screen.getByRole("button", { name: "Confirm Delete" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /Events & Seat Inventory/i })).toBeInTheDocument(),
+    );
+
+    // Edit -> Create transition resets loaded event & form fields
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockResolvedValueOnce(jsonResponse(EXISTING_EVENT))
+      .mockResolvedValueOnce(jsonResponse(SEAT_MAP));
+
+    render(
+      <MemoryRouter initialEntries={["/admin/events/evt-edit-1/edit"]}>
+        <AuthProvider>
+          <Link to="/admin/events/new">Switch To Create</Link>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByDisplayValue("Winter Chamber Orchestra")).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Switch To Create" }));
+
+    expect(await screen.findByRole("heading", { name: "Create Event" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Event Title/i)).toHaveValue("");
+    expect(screen.getByLabelText(/Event Code/i)).toHaveValue("");
   });
 });

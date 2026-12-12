@@ -285,4 +285,61 @@ describe("Admin Dashboard and RBAC", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(String(fetchMock.mock.calls[2][0])).toContain("/api/admin/dashboard?q=Jazz");
   });
+
+  it("disables +10 Seats on CANCELLED events, deletes unbooked events (200), and supports Clear Search", async () => {
+    const user = userEvent.setup();
+    const cancelledWithGa = {
+      ...DASHBOARD_DATA.events[0],
+      id: "evt-cancelled-ga",
+      event_code: "AL-2027-0009",
+      title: "Cancelled GA Night",
+      status: "CANCELLED",
+    };
+
+    const dashWithCancelled = {
+      ...DASHBOARD_DATA,
+      events: [DASHBOARD_DATA.events[0], cancelledWithGa],
+    };
+    const dashAfterDelete = {
+      ...DASHBOARD_DATA,
+      events: [cancelledWithGa],
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(ADMIN_USER))
+      .mockResolvedValueOnce(jsonResponse(dashWithCancelled))
+      // Delete Midnight Jazz Quartet succeeds (200) -> refreshes dashboard
+      .mockResolvedValueOnce(jsonResponse({ detail: "Event deleted", id: "evt-ga" }, 200))
+      .mockResolvedValueOnce(jsonResponse(dashAfterDelete))
+      // Search "Unmatched" returns empty list -> shows Clear Search button
+      .mockResolvedValueOnce(jsonResponse({ ...DASHBOARD_DATA, events: [] }))
+      // Clicking Clear Search reloads full dashboard
+      .mockResolvedValueOnce(jsonResponse(dashAfterDelete));
+
+    renderAt("/admin");
+
+    expect(await screen.findByText("Cancelled GA Night")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /\+10 Seats.*Cancelled GA Night/i })).toBeDisabled();
+
+    // Delete succeeds (200 OK) and updates list
+    await user.click(screen.getByRole("button", { name: /Delete.*Midnight Jazz Quartet/i }));
+    await user.click(screen.getByRole("button", { name: "Confirm Delete" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("Midnight Jazz Quartet")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Event deleted.");
+
+    // Search -> empty state -> Clear Search recovers list
+    await user.type(screen.getByLabelText("Filter events"), "Unmatched");
+    await user.click(screen.getByRole("button", { name: "Submit search" }));
+
+    expect(await screen.findByText(/No events match your filter/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear Search" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+    expect(await screen.findByText("Cancelled GA Night")).toBeInTheDocument();
+    expect(screen.getByLabelText("Filter events")).toHaveValue("");
+  });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeDoorsOpenTime } from "../utils/events";
 import {
   canCancelBooking,
   formatINR,
@@ -67,5 +68,17 @@ describe("rupeesToPaise and paiseToRupeesInput", () => {
   it("formats paise back to rupee form input strings", () => {
     expect(paiseToRupeesInput(125000)).toBe("1250");
     expect(paiseToRupeesInput(125050)).toBe("1250.50");
+  });
+});
+
+describe("normalizeDoorsOpenTime", () => {
+  it("normalizes HH:MM, preserves HH:MM:SS, handles empty, and rejects invalid times", () => {
+    expect(normalizeDoorsOpenTime("")).toEqual({ value: null });
+    expect(normalizeDoorsOpenTime("   ")).toEqual({ value: null });
+    expect(normalizeDoorsOpenTime("18:45")).toEqual({ value: "18:45:00" });
+    expect(normalizeDoorsOpenTime("09:05:30")).toEqual({ value: "09:05:30" });
+    expect(normalizeDoorsOpenTime("25:00").error).toBeTruthy();
+    expect(normalizeDoorsOpenTime("18:99").error).toBeTruthy();
+    expect(normalizeDoorsOpenTime("abc").error).toBeTruthy();
   });
 });
