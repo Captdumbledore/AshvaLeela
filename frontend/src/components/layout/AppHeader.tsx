@@ -34,6 +34,7 @@ export function AppHeader({
   const isBookings = pathname.startsWith("/bookings");
   const isAdmin = pathname.startsWith("/admin");
   const isProfile = pathname.startsWith("/profile");
+  const showCitySelector = isDiscover || isCategories;
 
   const cityOptions = useMemo<CityOption[]>(() => {
     if (!cities || cities.length === 0) {
@@ -93,7 +94,7 @@ export function AppHeader({
         </div>
 
         <div className="flex min-w-0 items-center gap-2 md:gap-4">
-          {!isProfile && (
+          {showCitySelector && (
             <div className="flex min-w-0 items-center gap-1 rounded-full border border-dark-surface-container-highest bg-dark-surface-container px-2.5 py-1.5 text-on-brand-ink md:gap-1.5 md:px-3 md:py-1.5">
               <span
                 className="material-symbols-outlined shrink-0 text-body-md text-gold md:text-body-lg"
@@ -123,7 +124,9 @@ export function AppHeader({
                 aria-current={isProfile ? "page" : undefined}
                 aria-label={`Profile for ${user.full_name}`}
                 className={`inline-flex items-center gap-2.5 rounded-full transition-colors duration-state-change hover:text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold lg:rounded-md ${
-                  isProfile ? "" : "lg:border-l lg:border-dark-surface-container-highest lg:pl-3"
+                  showCitySelector
+                    ? "lg:border-l lg:border-dark-surface-container-highest lg:pl-3"
+                    : ""
                 }`}
               >
                 <span

@@ -186,4 +186,56 @@ describe("Layout components", () => {
     expect(screen.getByRole("link", { name: /Tickets/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Admin/ })).not.toBeInTheDocument();
   });
+
+  it("shows location selector on Discover and Categories and hides it on My Bookings, Admin, and Profile", () => {
+    const adminUser = { full_name: "Site Admin", role: "ADMIN" };
+
+    const visibleRoutes = ["/", "/categories", "/categories?category=LIVE_MUSIC"];
+    for (const route of visibleRoutes) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[route]}>
+          <AppHeader
+            user={adminUser}
+            selectedCity="Mumbai"
+            onCityChange={vi.fn()}
+            onSignOut={vi.fn()}
+          />
+        </MemoryRouter>,
+      );
+
+      const citySelect = screen.getByLabelText("Select city") as HTMLSelectElement;
+      expect(citySelect).toBeInTheDocument();
+      expect(citySelect.value).toBe("Mumbai");
+      expect(screen.getByLabelText("Profile for Site Admin").className).toContain("lg:border-l");
+      unmount();
+    }
+
+    const hiddenRoutes = [
+      "/bookings",
+      "/bookings/booking-123",
+      "/admin",
+      "/admin/events/new",
+      "/admin/events/evt-1/edit",
+      "/profile",
+    ];
+    for (const route of hiddenRoutes) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[route]}>
+          <AppHeader
+            user={adminUser}
+            selectedCity="Mumbai"
+            onCityChange={vi.fn()}
+            onSignOut={vi.fn()}
+          />
+          <MobileBottomNav isAdmin={true} />
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByLabelText("Select city")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Profile for Site Admin").className).not.toContain("lg:border-l");
+      expect(screen.getByRole("button", { name: "Sign Out" })).toBeInTheDocument();
+      expect(screen.getByRole("navigation", { name: "Mobile navigation" })).toBeInTheDocument();
+      unmount();
+    }
+  });
 });
