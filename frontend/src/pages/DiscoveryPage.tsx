@@ -348,16 +348,16 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
         {catalogLoading && !activeSlide ? (
           <div
             role="status"
-            className="mx-auto flex min-h-[440px] max-w-7xl items-end px-4 py-14 sm:min-h-[540px] sm:px-6"
+            className="mx-auto flex min-h-[380px] max-w-7xl items-end px-4 py-10 sm:min-h-[540px] sm:px-6 sm:py-14"
           >
             <div className="space-y-4">
               <div className="h-6 w-36 animate-pulse rounded-full bg-dark-surface-container-highest" />
-              <div className="h-12 w-80 animate-pulse rounded-md bg-dark-surface-container-highest sm:w-[480px]" />
+              <div className="h-12 w-72 max-w-full animate-pulse rounded-md bg-dark-surface-container-highest sm:w-[480px]" />
               <span className="sr-only">Loading featured events...</span>
             </div>
           </div>
         ) : activeSlide ? (
-          <div className="relative flex min-h-[440px] items-end sm:min-h-[540px]">
+          <div className="relative flex min-h-[380px] items-end sm:min-h-[540px]">
             <img
               key={activeSlide.id}
               src={getEventImageUrl(activeSlide.category, activeSlide.image_url)}
@@ -370,18 +370,18 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
             />
             <div className="absolute inset-0 bg-gradient-to-t from-brand-ink via-brand-ink/75 to-brand-ink/25" />
 
-            <div className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 items-end gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-12">
-              <div className="flex flex-col gap-4 lg:col-span-8 sm:gap-5">
+            <div className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 items-end gap-6 px-4 py-8 sm:gap-8 sm:px-6 sm:py-14 lg:grid-cols-12">
+              <div className="flex flex-col gap-3.5 sm:gap-5 lg:col-span-8">
                 <div
                   key={`meta-${activeSlide.id}`}
-                  className={`flex flex-wrap items-center gap-2.5 sm:gap-3 ${
+                  className={`flex flex-wrap items-center gap-2 sm:gap-3 ${
                     hasSwitchedSlide ? "animate-hero-slide-content" : "animate-hero-text"
                   }`}
                 >
                   <span className="rounded-full bg-gold px-3 py-1 font-label text-label-md text-on-gold">
                     {CATEGORY_LABELS[activeSlide.category]}
                   </span>
-                  <span className="rounded-full bg-brand-ink/90 px-3 py-1 font-mono text-mono-md uppercase tabular-nums text-on-brand-ink">
+                  <span className="rounded-lg bg-brand-ink/90 px-3 py-1 font-mono text-xs uppercase tabular-nums text-on-brand-ink sm:rounded-full sm:text-mono-md">
                     {formatEventDateTime(activeSlide.event_date)} · {activeSlide.venue_name},{" "}
                     {activeSlide.city}
                   </span>
@@ -525,9 +525,9 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
       <section
         id="featured-trending"
         aria-label="Featured & Trending"
-        className="border-b border-light-outline-variant bg-light-surface-container-low py-10 md:py-14"
+        className="border-b border-light-outline-variant bg-light-surface-container-low py-8 md:py-14"
       >
-        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 sm:gap-8 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-col gap-5 px-4 sm:gap-8 sm:px-6">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div className="flex flex-col gap-1">
               <span className="font-label text-label-md uppercase tracking-widest text-light-primary">
@@ -542,7 +542,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
               </Typography>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center md:w-auto">
               <div className="w-full sm:w-72">
                 <Searchbar
                   value={searchInput}
@@ -557,10 +557,10 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                 />
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex w-full items-center gap-2 sm:w-auto">
                 <label
                   htmlFor="discovery-sort"
-                  className="font-label text-label-md text-light-on-surface-variant"
+                  className="shrink-0 font-label text-label-md text-light-on-surface-variant"
                 >
                   Sort by
                 </label>
@@ -569,7 +569,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                   aria-label="Sort events"
                   value={sortBy}
                   onChange={(event) => setSortBy(event.target.value as EventSortOption)}
-                  className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-2.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary"
+                  className="min-w-0 flex-1 rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-2.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary sm:flex-initial"
                 >
                   {SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -581,7 +581,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label="Filter trending events">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5" role="group" aria-label="Filter trending events">
             <Chip
               variant="filter"
               selected={selectedCategory === null}
@@ -655,9 +655,9 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
             const leadBookable = isEventBookable(lead.status, lead.event_date);
 
             return (
-              <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 md:grid md:grid-cols-12 md:items-stretch md:gap-6 md:overflow-visible md:pb-0">
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-stretch md:gap-6">
                 <article
-                  className={`group flex w-72 shrink-0 snap-start flex-col justify-between overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-lowest shadow-sm transition-shadow duration-card-lift hover:shadow-md md:w-auto ${
+                  className={`group flex w-full flex-col justify-between overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-lowest shadow-sm transition-shadow duration-card-lift hover:shadow-md md:w-auto ${
                     secondary.length > 0 ? "md:col-span-7" : "md:col-span-12"
                   }`}
                 >
@@ -665,7 +665,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                     <img
                       src={getEventImageUrl(lead.category, lead.image_url)}
                       alt={lead.title}
-                      className={`h-44 w-full object-cover transition-transform duration-card-lift ease-card-lift group-hover:scale-105 md:h-80 ${
+                      className={`aspect-[16/9] w-full object-cover transition-transform duration-card-lift ease-card-lift group-hover:scale-105 md:aspect-auto md:h-80 ${
                         lead.status === "CANCELLED" ? "grayscale" : ""
                       }`}
                     />
@@ -677,21 +677,21 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                     </div>
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between gap-4 p-4 md:p-6">
-                    <div className="flex flex-col gap-1">
-                      <p className="font-mono text-mono-md tabular-nums text-light-primary">
+                  <div className="flex flex-1 flex-col justify-between gap-3.5 p-4 md:gap-4 md:p-6">
+                    <div className="flex flex-col gap-1.5 md:gap-1">
+                      <p className="font-mono text-xs tabular-nums text-light-primary sm:text-mono-md">
                         {formatEventDateTime(lead.event_date)}
                       </p>
-                      <h3 className="font-display text-2xl text-light-on-surface md:text-display-md">
+                      <h3 className="font-display text-2xl leading-tight text-light-on-surface md:text-display-md">
                         {lead.title}
                       </h3>
-                      <p className="font-body text-body-sm text-light-on-surface-variant md:text-body-md">
+                      <p className="line-clamp-3 font-body text-body-sm leading-relaxed text-light-on-surface-variant md:line-clamp-none md:text-body-md">
                         {lead.venue_name}, {lead.city} · {lead.description}
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-light-outline-variant pt-4">
-                      <div className="flex items-center gap-3 md:gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-light-outline-variant pt-3.5 md:pt-4">
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 md:gap-4">
                         <span className="font-mono text-title-md tabular-nums text-light-on-surface">
                           From {formatINR(lead.min_price_paise)}
                         </span>
@@ -710,7 +710,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
 
                       <Link
                         to={`/events/${lead.id}`}
-                        className={`rounded-md px-4 py-2 font-label text-label-md transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary md:px-5 md:py-2.5 ${
+                        className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 font-label text-label-md transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary md:px-5 md:py-2.5 ${
                           leadBookable
                             ? "bg-light-primary text-light-on-primary hover:bg-light-primary-container"
                             : "border border-light-outline-variant bg-light-surface-container text-light-on-surface-variant"
@@ -729,19 +729,19 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                       return (
                         <article
                           key={`${item.id}-sec`}
-                          className="group flex w-72 shrink-0 snap-start flex-1 flex-col overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-lowest shadow-sm transition-shadow duration-card-lift hover:shadow-md md:w-auto sm:flex-row"
+                          className="group flex w-full flex-col overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-lowest shadow-sm transition-shadow duration-card-lift hover:shadow-md sm:flex-row md:w-auto md:flex-1"
                         >
-                          <div className="shrink-0 overflow-hidden sm:w-44">
+                          <div className="aspect-[16/9] w-full shrink-0 overflow-hidden sm:aspect-auto sm:w-44">
                             <img
                               src={getEventImageUrl(item.category, item.image_url)}
                               alt={item.title}
-                              className={`h-44 w-full object-cover transition-transform duration-card-lift ease-card-lift group-hover:scale-105 sm:h-full ${
+                              className={`h-full w-full object-cover transition-transform duration-card-lift ease-card-lift group-hover:scale-105 ${
                                 item.status === "CANCELLED" ? "grayscale" : ""
                               }`}
                             />
                           </div>
 
-                          <div className="flex flex-1 flex-col justify-between gap-3 p-5">
+                          <div className="flex flex-1 flex-col justify-between gap-3 p-4 sm:p-5">
                             <div className="flex flex-col gap-1">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-label text-label-md text-light-primary">
@@ -749,24 +749,29 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                                 </span>
                                 <StatusBadge status={item.status} />
                               </div>
-                              <h3 className="font-headline text-title-lg text-light-on-surface">
+                              <h3 className="font-headline text-title-md text-light-on-surface sm:text-title-lg">
                                 {item.title}
                               </h3>
                               <p className="font-body text-body-sm text-light-on-surface-variant">
                                 {item.venue_name}, {item.city}
                               </p>
-                              <p className="font-mono text-mono-md tabular-nums text-light-on-surface-variant">
+                              <p className="font-mono text-xs tabular-nums text-light-on-surface-variant sm:text-mono-md">
                                 {formatEventDateTime(item.event_date)}
                               </p>
                             </div>
 
-                            <div className="flex items-center justify-between border-t border-light-outline-variant pt-2">
-                              <span className="font-mono text-mono-md tabular-nums text-light-on-surface">
-                                {formatINR(item.min_price_paise)} · {item.total_available_seats} left
-                              </span>
+                            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-light-outline-variant pt-3 md:pt-2">
+                              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                <span className="font-mono text-mono-md font-medium tabular-nums text-light-on-surface">
+                                  {formatINR(item.min_price_paise)}
+                                </span>
+                                <span className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
+                                  · {item.total_available_seats} left
+                                </span>
+                              </div>
                               <Link
                                 to={`/events/${item.id}`}
-                                className={`rounded-md px-3.5 py-2 font-label text-label-md transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary ${
+                                className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md px-3.5 py-2 font-label text-label-md transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary ${
                                   itemBookable
                                     ? "bg-light-primary text-light-on-primary hover:bg-light-primary-container"
                                     : "border border-light-outline-variant bg-light-surface-container text-light-on-surface-variant"
@@ -800,7 +805,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                         <img
                           src={getEventImageUrl(item.category, item.image_url)}
                           alt={item.title}
-                          className={`h-44 w-full object-cover ${
+                          className={`aspect-[16/9] w-full object-cover md:aspect-auto md:h-44 ${
                             item.status === "CANCELLED" ? "grayscale opacity-80" : ""
                           }`}
                         />
@@ -809,7 +814,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                         </div>
                       </div>
                       <div className="space-y-1.5 p-4">
-                        <span className="font-mono text-mono-md tabular-nums text-light-primary">
+                        <span className="font-mono text-xs tabular-nums text-light-primary sm:text-mono-md">
                           {formatEventDateTime(item.event_date)}
                         </span>
                         <h3 className="font-headline text-title-md text-light-on-surface">
@@ -820,13 +825,13 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                         </p>
                       </div>
                     </div>
-                    <footer className="flex items-center justify-between gap-2 border-t border-light-outline-variant bg-light-surface-container-low px-4 py-3">
+                    <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-light-outline-variant bg-light-surface-container-low px-4 py-3">
                       <span className="font-mono text-mono-md tabular-nums text-light-on-surface">
                         From {formatINR(item.min_price_paise)}
                       </span>
                       <Link
                         to={`/events/${item.id}`}
-                        className={`rounded-md px-3.5 py-1.5 font-label text-label-md ${
+                        className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md px-3.5 py-1.5 font-label text-label-md ${
                           bookable
                             ? "bg-light-primary text-light-on-primary hover:bg-light-primary-container"
                             : "border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant"
@@ -887,7 +892,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                     />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate font-headline text-label-lg text-on-brand-ink sm:text-title-md">
+                    <h3 className="truncate font-headline text-label-md text-on-brand-ink sm:text-title-md">
                       {cat.label}
                     </h3>
                     <p className="font-mono text-xs tabular-nums text-gold">
@@ -911,7 +916,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
       <section
         id="upcoming-events"
         aria-label="Upcoming Events"
-        className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-10 sm:gap-8 sm:px-6 sm:py-14"
+        className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-8 sm:gap-8 sm:px-6 sm:py-14"
       >
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div className="flex flex-col gap-1">
@@ -977,7 +982,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
         )}
 
         {!bookingsLoading && !bookingsError && upcomingBookedEvents.length === 0 && (
-          <Card variant="elevated" className="space-y-4 border-light-outline-variant p-10 text-center">
+          <Card variant="elevated" className="space-y-4 border-light-outline-variant p-6 text-center sm:p-10">
             <span
               className="material-symbols-outlined text-display-md text-light-primary"
               aria-hidden="true"
@@ -1029,7 +1034,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                       <img
                         src={getEventImageUrl(booked.category, booked.imageUrl)}
                         alt={event.title}
-                        className="h-44 w-full object-cover transition-transform duration-card-lift ease-card-lift group-hover:scale-105"
+                        className="aspect-[16/9] w-full object-cover transition-transform duration-card-lift ease-card-lift group-hover:scale-105 md:aspect-auto md:h-44"
                       />
                       <div className="absolute left-3 top-3 flex items-center gap-2">
                         <StatusBadge status="CONFIRMED" />
@@ -1061,7 +1066,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
                     </div>
                   </Link>
 
-                  <footer className="flex items-center justify-between gap-2 border-t border-light-outline-variant bg-light-surface-container-low px-4 py-3">
+                  <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-light-outline-variant bg-light-surface-container-low px-4 py-3">
                     <div className="flex flex-col">
                       <span className="font-label text-label-sm text-light-on-surface-variant">
                         Confirmed Total
@@ -1073,7 +1078,7 @@ export function DiscoveryPage({ selectedCity, onCitiesDiscovered }: DiscoveryPag
 
                     <Link
                       to={`/events/${event.id}`}
-                      className="inline-flex items-center justify-center rounded-md bg-light-primary px-3.5 py-1.5 font-label text-label-md text-light-on-primary transition-colors duration-state-change hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+                      className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-light-primary px-3.5 py-1.5 font-label text-label-md text-light-on-primary transition-colors duration-state-change hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
                     >
                       View Event Details
                     </Link>
