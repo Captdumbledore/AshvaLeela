@@ -193,6 +193,17 @@ npm run dev
 
 Open `http://localhost:5173` in your browser.
 
+### Demo Credentials
+
+For evaluation and demonstration purposes:
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@gmail.in` | `admin123` |
+| User | `rohan@gmail.com` | `12345678` |
+
+**Note:** These credentials are provided exclusively for exploring the AshvaLeela demo. Please avoid modifying or deleting existing demo data.
+
 ---
 
 ## Testing & Verification Commands
