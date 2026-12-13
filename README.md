@@ -227,13 +227,13 @@ For full verification results from the latest audit run, see [TEST_REPORT.md](TE
 
 ## Application Screenshots
 
-All 21 screenshots below were captured from the live running AshvaLeela application (FastAPI + PostgreSQL 16 + React/Vite) and archived under [`docs/screenshots/`](docs/screenshots/README.md).
+All 21 screenshots below were captured from the live running **AshvaLeela** application across desktop and mobile viewports and archived under [`docs/screenshots/`](docs/screenshots/README.md).
 
 ### Authentication & User Profile
 
 | Sign In | Create Account |
 | :---: | :---: |
-| ![Sign In](docs/screenshots/Event_Registeration.jpeg) | ![Create Account](docs/screenshots/Create_Account.jpeg) |
+| ![Sign In](docs/screenshots/login_page.jpeg) | ![Create Account](docs/screenshots/Create_Account.jpeg) |
 
 | User Profile | Edit Profile |
 | :---: | :---: |
@@ -245,25 +245,25 @@ All 21 screenshots below were captured from the live running AshvaLeela applicat
 | :---: | :---: |
 | ![Discover Hero](docs/screenshots/Discover.jpeg) | ![Featured and Trending](docs/screenshots/Discover_2.jpeg) |
 
-| Category Quick Jump & Upcoming Schedule | Dedicated Category Filtering (`/categories`) |
+| Category Quick Jump & Upcoming Schedule (Mobile) | Dedicated Category Filtering (`/categories`) |
 | :---: | :---: |
 | ![Upcoming Schedule](docs/screenshots/Discover_3.jpeg) | ![Categories Page](docs/screenshots/Categories.jpeg) |
 
-### Event Details, General Admission & Assigned Seating
+### Event Details, Tier Selection & Assigned Seating
 
-| Event Details & Live Inventory | General Admission Tier Selection |
+| Event Details & Live Inventory | Interactive Seat Map & Tier Selection |
 | :---: | :---: |
-| ![Event Details](docs/screenshots/Event_Description.jpeg) | ![General Admission Booking](docs/screenshots/Event_Description_Booking.jpeg) |
+| ![Event Details](docs/screenshots/Event_Description.jpeg) | ![Seat Map Booking](docs/screenshots/Event_Description_Booking.jpeg) |
 
-![Assigned Seating Interactive Seat Map](docs/screenshots/Select_Seats.jpeg)
+![Multi-Tier Assigned Seating Seat Map](docs/screenshots/Select_Seats.jpeg)
 
 ### Digital Passes, Booking History & Cancellation
 
-| Booking Confirmation & QR Entry Pass | My Bookings & Passes |
+| Booking Confirmation & QR Entry Pass (Mobile) | My Bookings & Passes |
 | :---: | :---: |
 | ![Digital Entry Pass](docs/screenshots/Digital_Pass.jpeg) | ![My Bookings](docs/screenshots/My_Bookings.jpeg) |
 
-| Cancellation Confirmation Dialog | Preserved Cancelled & Confirmed Records |
+| Cancellation Confirmation Dialog (Mobile) | Preserved Cancelled Records (Mobile) |
 | :---: | :---: |
 | ![Cancel Booking Dialog](docs/screenshots/Cancel-Bookings_User.jpeg) | ![Cancelled Bookings and Records](docs/screenshots/Cancelled_Bookings_and_Booking_Records.jpeg) |
 
@@ -271,7 +271,7 @@ All 21 screenshots below were captured from the live running AshvaLeela applicat
 
 ![Admin Dashboard KPIs and Event Inventory](docs/screenshots/Admin_Dashboard.jpeg)
 
-| Create Event — Details | Create Event — Local Poster Upload | Create Event — Tiers & Publishing |
+| Create Event — Details | Create Event — Poster Upload | Create Event — Tiers & Publishing |
 | :---: | :---: | :---: |
 | ![Create Event Details](docs/screenshots/Create_Event.jpeg) | ![Create Event Upload](docs/screenshots/Create_Event_2.jpeg) | ![Create Event Tiers](docs/screenshots/Create_Event_3.jpeg) |
 
